@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Onipa" parent="android:Theme.Material.NoActionBar" />
+
+    <style name="Theme.Onipa.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/splash_window_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_inset</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/ic_onipa_background</item>
+        <item name="postSplashScreenTheme">@style/Theme.Onipa</item>
+    </style>
+
+    <style name="Theme.Onipa.AppLock">
+        <!-- Appears without a fade, so nothing below shows through. -->
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+</resources>
