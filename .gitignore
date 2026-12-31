@@ -1,0 +1,40 @@
+# Gradle
+*.iml
+.gradle
+
+# Android
+/local.properties
+/local-debug-ndk-version.txt
+
+# Android Studio
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/inspectionProfiles/Project_Default.xml
+/.idea/appInsightsSettings.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/other.xml
+
+# MacOS
+.DS_Store
+
+# Build
+/build
+/captures
+/.worktrees/
+.externalNativeBuild
+.cxx
+app/release/**
+app/build/**
+.idea/copilot.data.migration.ask.xml
+.idea/copilot.data.migration.agent.xml
+.idea/copilot.data.migration.edit.xml
+.idea/copilot.data.migration.ask2agent.xml
+
+# Fetched NPU native runtimes. See scripts/prepare_npu_runtime.py
+/third_party/npu/jni/
+/third_party/npu/cache/
+__pycache__/
