@@ -5,9 +5,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 
+val LocalAppTheme = compositionLocalOf { AppTheme.DEFAULT }
 val LocalDynamicTheme = compositionLocalOf { DynamicTheme.OFF }
 val LocalThemeMode = compositionLocalOf { ThemeMode.SYSTEM }
 val LocalThemeViewModel = compositionLocalOf<ThemeViewModel> {
@@ -22,6 +24,7 @@ fun ThemeSettingProvider(
     themeViewModel.themeSetting.collectAsStateWithLifecycle().value.run {
         CompositionLocalProvider(
             LocalThemeViewModel provides themeViewModel,
+            LocalAppTheme provides appTheme,
             LocalDynamicTheme provides dynamicTheme,
             LocalThemeMode provides themeMode,
             content = content

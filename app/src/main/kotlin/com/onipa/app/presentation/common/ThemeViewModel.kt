@@ -3,6 +3,7 @@ package com.onipa.app.presentation.common
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.onipa.app.data.dto.ThemeSetting
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 import com.onipa.app.data.repository.SettingRepository
@@ -55,6 +56,12 @@ class ThemeViewModel @Inject constructor(private val settingRepository: SettingR
     fun updateThemeMode(theme: ThemeMode) {
         viewModelScope.launch {
             persistTheme { it.copy(themeMode = theme) }
+        }
+    }
+
+    fun updateAppTheme(appTheme: AppTheme) {
+        viewModelScope.launch {
+            persistTheme { it.copy(appTheme = appTheme) }
         }
     }
 

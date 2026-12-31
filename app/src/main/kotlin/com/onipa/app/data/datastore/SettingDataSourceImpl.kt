@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.onipa.app.data.model.ApiType
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 import javax.inject.Inject
@@ -68,6 +69,7 @@ class SettingDataSourceImpl @Inject constructor(
     )
     private val dynamicThemeKey = intPreferencesKey("dynamic_mode")
     private val themeModeKey = intPreferencesKey("theme_mode")
+    private val appThemeKey = intPreferencesKey("app_theme")
 
     override suspend fun updateDynamicTheme(theme: DynamicTheme) {
         dataStore.edit { pref ->
@@ -78,6 +80,12 @@ class SettingDataSourceImpl @Inject constructor(
     override suspend fun updateThemeMode(themeMode: ThemeMode) {
         dataStore.edit { pref ->
             pref[themeModeKey] = themeMode.ordinal
+        }
+    }
+
+    override suspend fun updateAppTheme(appTheme: AppTheme) {
+        dataStore.edit { pref ->
+            pref[appThemeKey] = appTheme.ordinal
         }
     }
 
@@ -143,6 +151,14 @@ class SettingDataSourceImpl @Inject constructor(
         }.first() ?: return null
 
         return ThemeMode.getByValue(mode)
+    }
+
+    override suspend fun getAppTheme(): AppTheme? {
+        val value = dataStore.data.map { pref ->
+            pref[appThemeKey]
+        }.first() ?: return null
+
+        return AppTheme.getByValue(value)
     }
 
     override suspend fun getStatus(apiType: ApiType): Boolean? = dataStore.data.map { pref ->

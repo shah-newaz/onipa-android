@@ -25,6 +25,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.onipa.app.data.agent.tool.MCP_OAUTH_SCHEME
 import com.onipa.app.data.agent.tool.isMcpOAuthCallbackUri
+import com.onipa.app.presentation.common.LocalAppTheme
 import com.onipa.app.presentation.common.LocalDynamicTheme
 import com.onipa.app.presentation.common.LocalThemeMode
 import com.onipa.app.presentation.common.Route
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
             ThemeSettingProvider(themeViewModel) {
                 OnipaTheme(
+                    appTheme = LocalAppTheme.current,
                     dynamicTheme = LocalDynamicTheme.current,
                     themeMode = LocalThemeMode.current
                 ) {
