@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 
@@ -402,8 +403,47 @@ internal val AppShapes = Shapes(
     large = RoundedCornerShape(28.dp)
 )
 
+private val papyrusLightScheme = lightColorScheme(
+    primary = papyrusPrimaryLight,
+    onPrimary = papyrusOnPrimaryLight,
+    primaryContainer = papyrusPrimaryContainerLight,
+    onPrimaryContainer = papyrusOnPrimaryContainerLight,
+    secondary = papyrusSecondaryLight,
+    onSecondary = papyrusOnSecondaryLight,
+    secondaryContainer = papyrusSecondaryContainerLight,
+    onSecondaryContainer = papyrusOnSecondaryContainerLight,
+    tertiary = papyrusTertiaryLight,
+    onTertiary = papyrusOnTertiaryLight,
+    tertiaryContainer = papyrusTertiaryContainerLight,
+    onTertiaryContainer = papyrusOnTertiaryContainerLight,
+    error = papyrusErrorLight,
+    onError = papyrusOnErrorLight,
+    errorContainer = papyrusErrorContainerLight,
+    onErrorContainer = papyrusOnErrorContainerLight,
+    background = papyrusBackgroundLight,
+    onBackground = papyrusOnBackgroundLight,
+    surface = papyrusSurfaceLight,
+    onSurface = papyrusOnSurfaceLight,
+    surfaceVariant = papyrusSurfaceVariantLight,
+    onSurfaceVariant = papyrusOnSurfaceVariantLight,
+    outline = papyrusOutlineLight,
+    outlineVariant = papyrusOutlineVariantLight,
+    scrim = papyrusScrimLight,
+    inverseSurface = papyrusInverseSurfaceLight,
+    inverseOnSurface = papyrusInverseOnSurfaceLight,
+    inversePrimary = papyrusInversePrimaryLight,
+    surfaceDim = papyrusSurfaceDimLight,
+    surfaceBright = papyrusSurfaceBrightLight,
+    surfaceContainerLowest = papyrusSurfaceContainerLowestLight,
+    surfaceContainerLow = papyrusSurfaceContainerLowLight,
+    surfaceContainer = papyrusSurfaceContainerLight,
+    surfaceContainerHigh = papyrusSurfaceContainerHighLight,
+    surfaceContainerHighest = papyrusSurfaceContainerHighestLight
+)
+
 @Composable
 fun OnipaTheme(
+    appTheme: AppTheme = AppTheme.DEFAULT,
     dynamicTheme: DynamicTheme = DynamicTheme.OFF,
     themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit
@@ -421,7 +461,10 @@ fun OnipaTheme(
             if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
+        // Papyrus ships a light palette and falls back to the default dark scheme in dark mode.
         useDarkTheme -> darkScheme
+
+        appTheme == AppTheme.PAPYRUS -> papyrusLightScheme
 
         else -> lightScheme
     }

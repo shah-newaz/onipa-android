@@ -1,12 +1,14 @@
 package com.onipa.app.data.datastore
 
 import com.onipa.app.data.model.ApiType
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 
 interface SettingDataSource {
     suspend fun updateDynamicTheme(theme: DynamicTheme)
     suspend fun updateThemeMode(themeMode: ThemeMode)
+    suspend fun updateAppTheme(appTheme: AppTheme)
     suspend fun updateStatus(apiType: ApiType, status: Boolean)
     suspend fun updateAPIUrl(apiType: ApiType, url: String)
     suspend fun updateToken(apiType: ApiType, token: String)
@@ -17,6 +19,7 @@ interface SettingDataSource {
     suspend fun updateSystemPrompt(apiType: ApiType, prompt: String)
     suspend fun getDynamicTheme(): DynamicTheme?
     suspend fun getThemeMode(): ThemeMode?
+    suspend fun getAppTheme(): AppTheme?
     suspend fun getStatus(apiType: ApiType): Boolean?
     suspend fun getAPIUrl(apiType: ApiType): String?
     suspend fun getToken(apiType: ApiType): String?

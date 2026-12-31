@@ -9,6 +9,7 @@ import com.onipa.app.data.database.entity.ChatPlatformModelV2
 import com.onipa.app.data.database.entity.PlatformV2
 import com.onipa.app.data.datastore.SettingDataSource
 import com.onipa.app.data.model.ApiType
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.ClientType
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
@@ -324,6 +325,7 @@ private class FakeSettingDataSource(
 ) : SettingDataSource {
     override suspend fun updateDynamicTheme(theme: DynamicTheme) = Unit
     override suspend fun updateThemeMode(themeMode: ThemeMode) = Unit
+    override suspend fun updateAppTheme(appTheme: AppTheme) = Unit
     override suspend fun updateStatus(apiType: ApiType, status: Boolean) = Unit
     override suspend fun updateAPIUrl(apiType: ApiType, url: String) = Unit
     override suspend fun updateToken(apiType: ApiType, token: String) {
@@ -340,6 +342,7 @@ private class FakeSettingDataSource(
     override suspend fun updateSystemPrompt(apiType: ApiType, prompt: String) = Unit
     override suspend fun getDynamicTheme(): DynamicTheme? = null
     override suspend fun getThemeMode(): ThemeMode? = null
+    override suspend fun getAppTheme(): AppTheme? = null
     override suspend fun getStatus(apiType: ApiType): Boolean? = false
     override suspend fun getAPIUrl(apiType: ApiType): String? = null
     override suspend fun getToken(apiType: ApiType): String? = tokens[apiType]

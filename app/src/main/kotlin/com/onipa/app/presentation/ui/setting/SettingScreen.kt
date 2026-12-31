@@ -38,8 +38,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onipa.app.R
 import com.onipa.app.data.database.entity.PlatformV2
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
+import com.onipa.app.presentation.common.LocalAppTheme
 import com.onipa.app.presentation.common.LocalDynamicTheme
 import com.onipa.app.presentation.common.LocalThemeMode
 import com.onipa.app.presentation.common.LocalThemeViewModel
@@ -47,6 +49,7 @@ import com.onipa.app.presentation.common.RadioItem
 import com.onipa.app.presentation.common.SettingItem
 import com.onipa.app.presentation.common.SettingsSection
 import com.onipa.app.presentation.lock.AppLockSetting
+import com.onipa.app.util.getAppThemeTitle
 import com.onipa.app.util.getClientTypeDisplayName
 import com.onipa.app.util.getDynamicThemeTitle
 import com.onipa.app.util.pinnedExitUntilCollapsedScrollBehavior
@@ -208,6 +211,7 @@ fun ThemeSetting(
         title = stringResource(R.string.theme_settings),
         description = stringResource(
             R.string.theme_summary,
+            getAppThemeTitle(LocalAppTheme.current),
             getDynamicThemeTitle(LocalDynamicTheme.current),
             themeMode
         ),
@@ -250,6 +254,25 @@ private fun ThemeSettingsSheet(
                     .semantics { heading() }
                     .padding(horizontal = 8.dp, vertical = 12.dp)
             )
+            Text(
+                text = stringResource(R.string.app_theme),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+            )
+            AppTheme.entries.forEach { theme ->
+                RadioItem(
+                    title = getAppThemeTitle(theme),
+                    description = when (theme) {
+                        AppTheme.DEFAULT -> stringResource(R.string.app_theme_default_description)
+                        AppTheme.PAPYRUS -> stringResource(R.string.app_theme_papyrus_description)
+                    },
+                    value = theme.name,
+                    selected = LocalAppTheme.current == theme
+                ) {
+                    themeViewModel.updateAppTheme(theme)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = stringResource(R.string.dynamic_theme),
                 style = MaterialTheme.typography.titleMedium,

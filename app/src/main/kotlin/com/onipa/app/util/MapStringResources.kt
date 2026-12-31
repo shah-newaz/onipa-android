@@ -6,6 +6,7 @@ import com.onipa.app.R
 import com.onipa.app.data.dto.APIModel
 import com.onipa.app.data.model.ApiType
 import com.onipa.app.data.model.ClientType
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 
@@ -109,6 +110,12 @@ fun getAPIModelSelectDescription(apiType: ApiType) = when (apiType) {
     ApiType.GOOGLE -> stringResource(R.string.select_google_model_description)
     ApiType.GROQ -> stringResource(R.string.select_groq_model_description)
     ApiType.OLLAMA -> stringResource(id = R.string.select_ollama_model_description)
+}
+
+@Composable
+fun getAppThemeTitle(theme: AppTheme) = when (theme) {
+    AppTheme.DEFAULT -> stringResource(R.string.app_theme_default)
+    AppTheme.PAPYRUS -> stringResource(R.string.app_theme_papyrus)
 }
 
 @Composable

@@ -9,6 +9,7 @@ import com.onipa.app.data.datastore.SettingDataSource
 import com.onipa.app.data.dto.Platform
 import com.onipa.app.data.dto.ThemeSetting
 import com.onipa.app.data.model.ApiType
+import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.ClientType
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
@@ -62,7 +63,8 @@ class SettingRepositoryImpl @Inject constructor(
 
     override suspend fun fetchThemes(): ThemeSetting = ThemeSetting(
         dynamicTheme = settingDataSource.getDynamicTheme() ?: DynamicTheme.OFF,
-        themeMode = settingDataSource.getThemeMode() ?: ThemeMode.SYSTEM
+        themeMode = settingDataSource.getThemeMode() ?: ThemeMode.SYSTEM,
+        appTheme = settingDataSource.getAppTheme() ?: AppTheme.DEFAULT
     )
 
     override suspend fun migrateToPlatformV2() {
@@ -151,6 +153,7 @@ class SettingRepositoryImpl @Inject constructor(
     override suspend fun updateThemes(themeSetting: ThemeSetting) {
         settingDataSource.updateDynamicTheme(themeSetting.dynamicTheme)
         settingDataSource.updateThemeMode(themeSetting.themeMode)
+        settingDataSource.updateAppTheme(themeSetting.appTheme)
     }
 
     override suspend fun addPlatformV2(platform: PlatformV2) {
