@@ -36,6 +36,9 @@ val yaiSigningProps = Properties().apply {
     }
 }
 
+val overrideVersionName = providers.gradleProperty("appVersionName").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val overrideVersionCode = providers.gradleProperty("appVersionCode").orNull?.trim()?.toIntOrNull()
+
 extensions.configure<ApplicationExtension> {
     namespace = "com.onipa.app"
     compileSdk = 37
@@ -46,8 +49,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = if (isYaiBuild) "com.onipa.yai" else "com.onipa.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 33
-        versionName = "0.12.0"
+        versionCode = overrideVersionCode ?: 33
+        versionName = overrideVersionName ?: "0.12.0"
         if (isYaiBuild) {
             resValue("string", "app_name", "yai")
         }

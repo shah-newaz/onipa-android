@@ -65,7 +65,24 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: -XX:-UseContainerSupport
           LD_LIBRARY_PATH: ""
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+        run: |
+          GRADLE_ARGS=()
+          if [[ "$REF" == refs/tags/* ]]; then
+            VERSION="${TAG#v}"
+            if [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+              MAJOR="${BASH_REMATCH[1]}"
+              MINOR="${BASH_REMATCH[2]}"
+              PATCH="${BASH_REMATCH[3]}"
+              VERSION_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+              echo "Using release tag versionName=$VERSION versionCode=$VERSION_CODE"
+              GRADLE_ARGS+=("-PappVersionName=$VERSION" "-PappVersionCode=$VERSION_CODE")
+            else
+              echo "Warning: tag '$TAG' does not match semver (e.g. v0.14.1); using default version in build.gradle.kts"
+            fi
+          fi
+          ./gradlew assembleRelease bundleRelease --no-daemon "${GRADLE_ARGS[@]}"
 
       - name: Verify packaged license texts
         run: python3 scripts/ci/check-license-texts.py app/build/outputs/apk/release/app-release-unsigned.apk
