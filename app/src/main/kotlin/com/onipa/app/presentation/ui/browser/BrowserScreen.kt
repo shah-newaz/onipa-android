@@ -1,6 +1,9 @@
 package com.onipa.app.presentation.ui.browser
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -18,21 +21,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,8 +52,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -112,6 +122,11 @@ class BrowserViewModel @Inject constructor(
     ) = privateFilesStore.downloadAndSave(url, userAgent, contentDisposition, mimeType, cookieHeader)
 }
 
+private data class LongPressTarget(
+    val url: String,
+    val isImage: Boolean
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -132,6 +147,7 @@ fun BrowserScreen(
     var isLoading by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var longPressTarget by remember { mutableStateOf<LongPressTarget?>(null) }
 
     fun navigateTo(raw: String) {
         val trimmed = raw.trim()
@@ -147,6 +163,32 @@ fun BrowserScreen(
         focusManager.clearFocus()
     }
 
+    fun copyToClipboard(label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "Copied URL", Toast.LENGTH_SHORT).show()
+    }
+
+    fun saveEncryptedUrl(url: String, mimeHint: String? = null) {
+        val cookies = CookieManager.getInstance().getCookie(url)
+        val userAgent = webViewRef?.settings?.userAgentString
+        Toast.makeText(context, "Saving encrypted to private storage...", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val result = viewModel.downloadEncrypted(
+                url = url,
+                userAgent = userAgent,
+                contentDisposition = null,
+                mimeType = mimeHint,
+                cookieHeader = cookies
+            )
+            result.onSuccess { entry ->
+                Toast.makeText(context, "Saved encrypted: ${entry.fileName}", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "Download failed", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }
@@ -160,78 +202,111 @@ fun BrowserScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 2.dp
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .statusBarsPadding()
                 ) {
-                    IconButton(onClick = onBackAction, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close browser")
-                    }
-                    OutlinedTextField(
-                        value = addressText,
-                        onValueChange = { addressText = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        textStyle = MaterialTheme.typography.bodySmall,
-                        placeholder = { Text("Search or enter URL") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { navigateTo(addressText) }),
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 4.dp)
-                            .height(48.dp)
-                    )
-                    IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.History, contentDescription = "History")
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row {
-                        IconButton(
-                            enabled = canGoBack,
-                            onClick = { webViewRef?.goBack() },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = onBackAction, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close browser")
                         }
-                        IconButton(
-                            enabled = canGoForward,
-                            onClick = { webViewRef?.goForward() },
-                            modifier = Modifier.size(36.dp)
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = "Private isolated session",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (addressText.isEmpty()) {
+                                        Text(
+                                            text = "Search or enter URL",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = addressText,
+                                        onValueChange = { addressText = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                        keyboardActions = KeyboardActions(onGo = { navigateTo(addressText) }),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
-                        IconButton(
-                            onClick = { webViewRef?.reload() },
-                            modifier = Modifier.size(36.dp)
-                        ) {
+                        IconButton(onClick = { webViewRef?.reload() }, modifier = Modifier.size(38.dp)) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "Reload")
                         }
                     }
-                    Text(
-                        text = "Private · Isolated",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
+                    if (isLoading && progress in 1..99) {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 }
-                if (isLoading && progress in 1..99) {
-                    LinearProgressIndicator(
-                        progress = { progress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            }
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 2.dp
+            ) {
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(enabled = canGoBack, onClick = { webViewRef?.goBack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        IconButton(enabled = canGoForward, onClick = { webViewRef?.goForward() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                        }
+                        IconButton(onClick = { webViewRef?.reload() }) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Reload")
+                        }
+                        IconButton(onClick = { showHistorySheet = true }) {
+                            Icon(Icons.Outlined.History, contentDescription = "History")
+                        }
+                    }
                 }
-                HorizontalDivider()
             }
         }
     ) { innerPadding ->
@@ -261,6 +336,23 @@ fun BrowserScreen(
                         }
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+
+                        setOnLongClickListener {
+                            val result = hitTestResult
+                            val extra = result.extra?.takeIf { it.isNotBlank() } ?: return@setOnLongClickListener false
+                            when (result.type) {
+                                WebView.HitTestResult.IMAGE_TYPE,
+                                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                                    longPressTarget = LongPressTarget(url = extra, isImage = true)
+                                    true
+                                }
+                                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                                    longPressTarget = LongPressTarget(url = extra, isImage = false)
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
@@ -310,17 +402,9 @@ fun BrowserScreen(
                                     cookieHeader = cookies
                                 )
                                 result.onSuccess { entry ->
-                                    Toast.makeText(
-                                        ctx,
-                                        "Saved encrypted: ${entry.fileName}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    Toast.makeText(ctx, "Saved encrypted: ${entry.fileName}", Toast.LENGTH_SHORT).show()
                                 }.onFailure { err ->
-                                    Toast.makeText(
-                                        ctx,
-                                        err.message ?: "Download failed",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                    Toast.makeText(ctx, err.message ?: "Download failed", Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
@@ -330,6 +414,58 @@ fun BrowserScreen(
                     }
                 }
             )
+        }
+    }
+
+    longPressTarget?.let { target ->
+        ModalBottomSheet(onDismissRequest = { longPressTarget = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = if (target.isImage) "Image" else "Link",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = target.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                ListItem(
+                    leadingContent = { Icon(Icons.Outlined.OpenInBrowser, contentDescription = null) },
+                    headlineContent = { Text(if (target.isImage) "Open image" else "Open link") },
+                    modifier = Modifier.clickable {
+                        longPressTarget = null
+                        navigateTo(target.url)
+                    }
+                )
+                if (target.isImage) {
+                    ListItem(
+                        leadingContent = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                        headlineContent = { Text("Save image (encrypted)") },
+                        modifier = Modifier.clickable {
+                            longPressTarget = null
+                            saveEncryptedUrl(target.url, mimeHint = "image/*")
+                        }
+                    )
+                }
+                ListItem(
+                    leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                    headlineContent = { Text(if (target.isImage) "Copy image URL" else "Copy link URL") },
+                    modifier = Modifier.clickable {
+                        longPressTarget = null
+                        copyToClipboard("URL", target.url)
+                    }
+                )
+            }
         }
     }
 
