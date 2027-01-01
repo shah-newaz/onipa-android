@@ -699,6 +699,10 @@ class ChatRepositoryImpl @Inject constructor(
         chatRoomV2Dao.editChatRoom(chatRoom.copy(title = title.replace('\n', ' ').take(50)))
     }
 
+    override suspend fun updateChatPlatforms(chatRoom: ChatRoomV2, enabledPlatforms: List<String>) {
+        chatRoomV2Dao.editChatRoom(chatRoom.copy(enabledPlatform = enabledPlatforms))
+    }
+
     override suspend fun updateChatThinkingEffort(chatId: Int, thinkingEffort: String?) {
         if (chatId <= 0) return
         chatRoomV2Dao.updateThinkingEffort(chatId, thinkingEffort)

@@ -48,6 +48,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,6 +65,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -151,6 +154,8 @@ fun ChatScreen(
     val chatContextState by chatViewModel.chatContextState.collectAsStateWithLifecycle()
     val isContextBusy by chatViewModel.isContextBusy.collectAsStateWithLifecycle()
     var isContextPlatformPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var isPlatformPickerOpen by rememberSaveable { mutableStateOf(false) }
+    val enabledPlatformsInChat by chatViewModel.enabledPlatformsInChatState.collectAsStateWithLifecycle()
     val messageEditSession by chatViewModel.messageEditSession.collectAsStateWithLifecycle()
     val isSelectTextSheetOpen by chatViewModel.isSelectTextSheetOpen.collectAsStateWithLifecycle()
     val selectedAttachments by chatViewModel.selectedAttachments.collectAsStateWithLifecycle()
@@ -161,7 +166,7 @@ fun ChatScreen(
     val chatPlatformModels by chatViewModel.chatPlatformModels.collectAsStateWithLifecycle()
     val downloadedLocalModels by chatViewModel.downloadedLocalModels.collectAsStateWithLifecycle()
     val enabledPlatformLookup = remember(appEnabledPlatforms) { appEnabledPlatforms.associateBy { it.uid } }
-    val canUseChat = (chatViewModel.enabledPlatformsInChat.toSet() - appEnabledPlatforms.map { it.uid }.toSet()).isEmpty()
+    val canUseChat = (enabledPlatformsInChat.toSet() - appEnabledPlatforms.map { it.uid }.toSet()).isEmpty()
     val isIdle = loadingStates.all { it == ChatViewModel.LoadingState.Idle } && !isContextBusy
     val context = LocalContext.current
     val lastMessageIndex = groupedMessages.userMessages.lastIndex
@@ -245,20 +250,22 @@ fun ChatScreen(
             ChatTopBar(
                 chatRoom.title,
                 chatRoom.id > 0,
-                chatViewModel.enabledPlatformsInChat.isNotEmpty(),
+                enabledPlatformsInChat.isNotEmpty(),
+                isIdle && appEnabledPlatforms.isNotEmpty(),
                 onBackAction,
                 scrollBehavior,
                 chatViewModel::openChatTitleDialog,
                 chatViewModel::openChatModelDialog,
                 onExportChatItemClick = { exportChat(context, chatViewModel) },
                 onChatContextItemClick = {
-                    val selected = chatViewModel.enabledPlatformsInChat
+                    val selected = enabledPlatformsInChat
                     if (selected.size == 1) {
                         chatViewModel.openChatContextSettings(selected.single())
                     } else {
                         isContextPlatformPickerOpen = true
                     }
-                }
+                },
+                onChatPlatformItemClick = { isPlatformPickerOpen = true }
             )
         }
     ) { innerPadding ->
@@ -291,7 +298,7 @@ fun ChatScreen(
                             toolEventsByRun = toolEventsByRun,
                             platformIndexState = indexStates.getOrElse(index) { 0 },
                             loadingStates = loadingStates,
-                            enabledPlatformsInChat = chatViewModel.enabledPlatformsInChat,
+                            enabledPlatformsInChat = enabledPlatformsInChat,
                             enabledPlatformLookup = enabledPlatformLookup,
                             canUseChat = canUseChat,
                             isIdle = isIdle,
@@ -338,7 +345,7 @@ fun ChatScreen(
 
             val promptHistoryViewModel: PromptHistoryViewModel = hiltViewModel()
             val promptHistoryState by promptHistoryViewModel.state.collectAsStateWithLifecycle()
-            val effortPlatforms = chatViewModel.enabledPlatformsInChat.mapNotNull { uid ->
+            val effortPlatforms = enabledPlatformsInChat.mapNotNull { uid ->
                 appAllPlatforms.find { it.uid == uid }?.let { platform ->
                     resolvePlatformModel(platform, chatPlatformModels)
                 }
@@ -392,9 +399,21 @@ fun ChatScreen(
             )
         }
 
+        if (isPlatformPickerOpen) {
+            ChatPlatformPickerDialog(
+                platforms = appEnabledPlatforms,
+                selectedPlatformUids = enabledPlatformsInChat,
+                onConfirm = { selected ->
+                    isPlatformPickerOpen = false
+                    chatViewModel.switchChatPlatforms(selected)
+                },
+                onDismiss = { isPlatformPickerOpen = false }
+            )
+        }
+
         if (isContextPlatformPickerOpen) {
             ChatContextPlatformPicker(
-                platforms = appAllPlatforms.filter { it.uid in chatViewModel.enabledPlatformsInChat },
+                platforms = appAllPlatforms.filter { it.uid in enabledPlatformsInChat },
                 onSelect = { uid ->
                     isContextPlatformPickerOpen = false
                     chatViewModel.openChatContextSettings(uid)
@@ -419,11 +438,11 @@ fun ChatScreen(
             )
         }
         if (isChatModelDialogOpen) {
-            val platformNames = chatViewModel.enabledPlatformsInChat.associateWith { uid ->
+            val platformNames = enabledPlatformsInChat.associateWith { uid ->
                 appAllPlatforms.find { it.uid == uid }?.name ?: stringResource(R.string.unknown)
             }
             ChatModelDialog(
-                platformOrder = chatViewModel.enabledPlatformsInChat,
+                platformOrder = enabledPlatformsInChat,
                 initialModels = chatPlatformModels,
                 platformNames = platformNames,
                 platformClientTypes = appAllPlatforms.associate { it.uid to it.compatibleType },
@@ -697,12 +716,14 @@ private fun ChatTopBar(
     title: String,
     isMenuItemEnabled: Boolean,
     isModelItemEnabled: Boolean,
+    isPlatformItemEnabled: Boolean,
     onBackAction: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
     onChatTitleItemClick: () -> Unit,
     onChatModelItemClick: () -> Unit,
     onExportChatItemClick: () -> Unit,
-    onChatContextItemClick: () -> Unit
+    onChatContextItemClick: () -> Unit,
+    onChatPlatformItemClick: () -> Unit
 ) {
     var isDropDownMenuExpanded by remember { mutableStateOf(false) }
 
@@ -734,13 +755,15 @@ private fun ChatTopBar(
             ChatDropdownMenu(
                 isDropdownMenuExpanded = isDropDownMenuExpanded,
                 isMenuItemEnabled = isMenuItemEnabled,
+                isPlatformItemEnabled = isPlatformItemEnabled,
                 onDismissRequest = { isDropDownMenuExpanded = false },
                 onChatTitleItemClick = {
                     onChatTitleItemClick.invoke()
                     isDropDownMenuExpanded = false
                 },
                 onExportChatItemClick = onExportChatItemClick,
-                onChatContextItemClick = onChatContextItemClick
+                onChatContextItemClick = onChatContextItemClick,
+                onChatPlatformItemClick = onChatPlatformItemClick
             )
         },
         scrollBehavior = scrollBehavior
@@ -751,16 +774,26 @@ private fun ChatTopBar(
 fun ChatDropdownMenu(
     isDropdownMenuExpanded: Boolean,
     isMenuItemEnabled: Boolean,
+    isPlatformItemEnabled: Boolean = true,
     onDismissRequest: () -> Unit,
     onChatTitleItemClick: () -> Unit,
     onExportChatItemClick: () -> Unit,
-    onChatContextItemClick: () -> Unit = {}
+    onChatContextItemClick: () -> Unit = {},
+    onChatPlatformItemClick: () -> Unit = {}
 ) {
     DropdownMenu(
         modifier = Modifier.wrapContentSize(),
         expanded = isDropdownMenuExpanded,
         onDismissRequest = onDismissRequest
     ) {
+        DropdownMenuItem(
+            enabled = isPlatformItemEnabled,
+            text = { Text(stringResource(R.string.chat_platform)) },
+            onClick = {
+                onChatPlatformItemClick()
+                onDismissRequest()
+            }
+        )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.chat_context_title)) },
             onClick = {
@@ -783,6 +816,79 @@ fun ChatDropdownMenu(
             }
         )
     }
+}
+
+@Composable
+private fun ChatPlatformPickerDialog(
+    platforms: List<PlatformV2>,
+    selectedPlatformUids: List<String>,
+    onConfirm: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selected by remember(selectedPlatformUids) { mutableStateOf(selectedPlatformUids.toSet()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.select_platform)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.chat_platform_picker_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                platforms.forEach { platform ->
+                    val checked = platform.uid in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selected = if (checked) selected - platform.uid else selected + platform.uid
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selected = if (isChecked) selected + platform.uid else selected - platform.uid
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(platform.name, style = MaterialTheme.typography.bodyLarge)
+                            if (platform.model.isNotBlank()) {
+                                Text(
+                                    platform.model,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selected.isNotEmpty(),
+                onClick = {
+                    val ordered = platforms.map { it.uid }.filter { it in selected }
+                    onConfirm(ordered)
+                }
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 private fun exportChat(context: Context, chatViewModel: ChatViewModel) {

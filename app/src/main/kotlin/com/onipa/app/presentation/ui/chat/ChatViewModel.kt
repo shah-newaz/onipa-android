@@ -85,7 +85,7 @@ import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     @param:ApplicationContext private val context: Context,
     private val chatRepository: ChatRepository,
     private val settingRepository: SettingRepository,
@@ -120,7 +120,10 @@ class ChatViewModel @Inject constructor(
 
     private val chatRoomId: Int = checkNotNull(savedStateHandle["chatRoomId"])
     private val enabledPlatformString: String = checkNotNull(savedStateHandle["enabledPlatforms"])
-    val enabledPlatformsInChat = enabledPlatformString.split(',')
+    private val _enabledPlatformsInChat = MutableStateFlow(enabledPlatformString.split(',').filter { it.isNotBlank() })
+    val enabledPlatformsInChatState = _enabledPlatformsInChat.asStateFlow()
+    val enabledPlatformsInChat: List<String>
+        get() = _enabledPlatformsInChat.value
 
     private val currentTimeStamp: Long
         get() = System.currentTimeMillis() / 1000
@@ -466,6 +469,45 @@ class ChatViewModel @Inject constructor(
         if (_chatRoom.value.id > 0) {
             viewModelScope.launch {
                 chatRepository.saveChatPlatformModels(_chatRoom.value.id, _chatPlatformModels.value)
+            }
+        }
+    }
+
+    fun switchChatPlatforms(selectedUids: List<String>) {
+        val cleaned = selectedUids.distinct().filter { it.isNotBlank() }
+        if (cleaned.isEmpty() || cleaned == _enabledPlatformsInChat.value) return
+        if (_loadingStates.value.any { it != LoadingState.Idle } || _isContextBusy.value) return
+
+        val currentModels = _chatPlatformModels.value.toMutableMap()
+        cleaned.forEach { uid ->
+            if (currentModels[uid].isNullOrBlank()) {
+                _platformsInApp.value.find { it.uid == uid }?.model?.let { model ->
+                    currentModels[uid] = model
+                }
+            }
+        }
+
+        _enabledPlatformsInChat.value = cleaned
+        savedStateHandle["enabledPlatforms"] = cleaned.joinToString(",")
+        _chatPlatformModels.value = currentModels
+        _loadingStates.value = List(cleaned.size) { LoadingState.Idle }
+        val updatedRoom = _chatRoom.value.copy(enabledPlatform = cleaned)
+        _chatRoom.value = updatedRoom
+        _groupedMessages.update { grouped ->
+            GroupedMessages(
+                userMessages = grouped.userMessages,
+                assistantMessages = grouped.assistantMessages.map { row ->
+                    normalizeAssistantRow(row, cleaned, updatedRoom.id)
+                }
+            )
+        }
+        _indexStates.update { states -> states.map { index -> if (index in cleaned.indices) index else 0 } }
+        refreshLocalNetworkRequirement()
+
+        if (updatedRoom.id > 0) {
+            viewModelScope.launch {
+                chatRepository.updateChatPlatforms(updatedRoom, cleaned)
+                chatRepository.saveChatPlatformModels(updatedRoom.id, currentModels.filterKeys { it in cleaned })
             }
         }
     }
