@@ -15,7 +15,7 @@
 <p>
   <img alt="Platform: Android 12+" src="https://img.shields.io/badge/Platform-Android%2012%2B-006A6A.svg"/>
   <img alt="100% Kotlin" src="https://img.shields.io/badge/Kotlin-100%25-4B0082.svg"/>
-  <a href="./LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-FFA90A.svg"/></a>
+  <a href="./LICENSE"><img alt="License: Source-Available" src="https://img.shields.io/badge/License-Source--Available-FFA90A.svg"/></a>
 </p>
 
 </div>
@@ -41,6 +41,7 @@
 - Search, rename, duplicate and delete chats, and export a chat as Markdown
 - AI-generated chat titles on devices that support AICore (beta)
 - Choose a different model per provider for a single chat
+- Terminal-style **Up/Down sent message history** in the composer (configurable limit in Settings, default 10, with toggle and clear option)
 
 ### 🔌 Providers
 
@@ -92,6 +93,24 @@
 - Detects the context window where possible, or lets you enter it
 - Resumable replies can continue after a connection drop when you use the official OpenAI API
 
+### 🌐 Private isolated browser
+
+- Built-in **Browser** button right above **New Chat** on the home screen
+- Uses an isolated embedded `WebView` that **never shares history, cookies, or sessions** with system browsers
+- Starts on a blank page (`about:blank`) with a Material 3 pill address bar and bottom navigation toolbar
+- **Private in-memory tabs**: open, switch, and close tabs (or close all) from the tab counter badge; tabs are cleared when closed or leaving the browser
+- **Long-press context menu** for images and links: open, **open in new private tab**, **save image (encrypted)**, and copy URL
+- **Private browsing history** sheet: view, jump to, delete individual entries, or **Clear all** (permanently deletes URL history, cookies, site storage, and cache)
+
+### 🗂️ Encrypted private file manager
+
+- Built-in **File Manager** button right above **New Chat** on the home screen
+- Downloads from Onipa's browser are encrypted with **AES-256-GCM** using an **Android Keystore** key and saved inside private app storage (`filesDir/private_downloads/`), with encrypted index metadata — invisible to Android file managers and `MediaStore`
+- Supports **all file types** with original filenames preserved, proper extensions from `Content-Type`, and automatic duplicate numbering (`name(1).ext`, `name(2).ext`, ...)
+- **List view by default** with a **grid/thumbnail toggle** (image thumbnails for images only; file-type icons for everything else)
+- **Permanent delete only** (no trash), per file or all at once
+- The chat attachment button opens **Onipa Private Files** by default, with a **Browse system** option to launch the standard Android file picker
+
 ### 🔒 Privacy and security
 
 - Chat history is **only saved locally**
@@ -105,7 +124,7 @@
 ### ✨ Design
 
 - [Material You](https://m3.material.io/) style UI, Icons
-  - Supports dark mode, system dynamic theming **without Activity restart**
+  - **Papyrus** light theme enabled by default, with **Default** theme option, dark mode, and system dynamic theming **without Activity restart**
 - A light and a dark version of the Onipa logo and app icon
 - Per app language setting for Android 13+
 - 100% Kotlin, Jetpack Compose, Single Activity, [Modern App Architecture](https://developer.android.com/topic/architecture#modern-app-architecture) in Android developers documentation
@@ -129,8 +148,8 @@ The application ID is `com.onipa.app`. An update installs only over a build sign
 
 ## Contributions
 
-Contributions are welcome! Found a bug or have an idea? Please [open an issue](https://github.com/shah-newaz/onipa-android/issues/new/choose).
+External pull requests are not accepted — only **Issues** are open for bug reports, feature requests, and feedback. See [CONTRIBUTING.md](./CONTRIBUTING.md) or [open an issue](https://github.com/shah-newaz/onipa-android/issues/new/choose).
 
 ## License
 
-Onipa is a modified version of [GPT Mobile](https://github.com/taewan-p/gpt_mobile), changed since December 2026. Like the original, it is licensed under the GNU General Public License v3.0. See [LICENSE](./LICENSE) for details.
+Onipa Android is based on [GPT Mobile](https://github.com/taewan-p/gpt_mobile) by [Taewan Park](https://github.com/Taewan-P) and its contributors, with full credit preserved. Modifications and releases are copyright (c) 2027 A B M Shahnewaz Rifat under the **Onipa Android Source-Available License (Verbatim Redistribution Only)** — see [LICENSE](./LICENSE) for details.
