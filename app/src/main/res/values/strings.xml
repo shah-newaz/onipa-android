@@ -402,6 +402,15 @@
     <string name="thinking_effort_allow_again">Allow thinking effort again</string>
     <string name="thinking_effort_selected">Selected</string>
     <string name="thinking_effort_requires_extended_thinking">Turn on extended thinking to set effort</string>
+    <string name="prompt_history_title">Sent message history</string>
+    <string name="prompt_history_enable">Enable up/down message history</string>
+    <string name="prompt_history_summary_enabled">Keep last %1$d sent messages</string>
+    <string name="prompt_history_summary_disabled">Off</string>
+    <string name="prompt_history_privacy_note">Onipa privately stores sent messages on this device to enable cycling through them with the up/down arrows. Turning this off clears saved history.</string>
+    <string name="prompt_history_limit_value">Messages to keep: %1$d</string>
+    <string name="prompt_history_clear">Clear saved history</string>
+    <string name="prompt_history_previous">Previous sent message</string>
+    <string name="prompt_history_next">Next sent message</string>
     <string name="thinking_effort_chat_content_description">Thinking effort for this chat</string>
 
     <!-- Setup Wizard Strings -->

@@ -6,6 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
+import java.util.Properties
 import org.gradle.kotlin.dsl.aboutLibraries
 import org.gradle.kotlin.dsl.configure
 
@@ -27,6 +28,14 @@ val hasStagedNpuLibraries = npuExpectedNames.all { npuRoot.resolve("jni/arm64-v8
 val debugJniRoot = npuRoot.resolve("cache/debug-jni")
 val useDebugDispatch = !hasStagedNpuLibraries && debugJniRoot.isDirectory
 
+val isYaiBuild = providers.gradleProperty("yaiBuild").orNull?.equals("true", ignoreCase = true) == true
+val yaiSigningPropsFile = rootProject.file("signing/yai/signing.properties")
+val yaiSigningProps = Properties().apply {
+    if (isYaiBuild && yaiSigningPropsFile.isFile) {
+        yaiSigningPropsFile.inputStream().use { load(it) }
+    }
+}
+
 extensions.configure<ApplicationExtension> {
     namespace = "com.onipa.app"
     compileSdk = 37
@@ -34,11 +43,14 @@ extensions.configure<ApplicationExtension> {
     ndkVersion = localDebugNdkVersion ?: "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.onipa.app"
+        applicationId = if (isYaiBuild) "com.onipa.yai" else "com.onipa.app"
         minSdk = 31
         targetSdk = 37
         versionCode = 33
         versionName = "0.12.0"
+        if (isYaiBuild) {
+            resValue("string", "app_name", "yai")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -69,11 +81,25 @@ extensions.configure<ApplicationExtension> {
         disable += "MissingTranslation"
     }
 
+    signingConfigs {
+        if (isYaiBuild && yaiSigningPropsFile.isFile) {
+            create("yaiRelease") {
+                storeFile = yaiSigningPropsFile.parentFile.resolve(yaiSigningProps.getProperty("storeFile"))
+                storePassword = yaiSigningProps.getProperty("storePassword")
+                keyAlias = yaiSigningProps.getProperty("keyAlias")
+                keyPassword = yaiSigningProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             vcsInfo.include = false
+            if (isYaiBuild && yaiSigningPropsFile.isFile) {
+                signingConfig = signingConfigs.getByName("yaiRelease")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

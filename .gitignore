@@ -38,3 +38,6 @@ app/build/**
 /third_party/npu/jni/
 /third_party/npu/cache/
 __pycache__/
+
+# Local side-by-side signing keys and secrets
+/signing/

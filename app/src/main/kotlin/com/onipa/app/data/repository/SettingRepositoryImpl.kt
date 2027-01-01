@@ -64,7 +64,7 @@ class SettingRepositoryImpl @Inject constructor(
     override suspend fun fetchThemes(): ThemeSetting = ThemeSetting(
         dynamicTheme = settingDataSource.getDynamicTheme() ?: DynamicTheme.OFF,
         themeMode = settingDataSource.getThemeMode() ?: ThemeMode.SYSTEM,
-        appTheme = settingDataSource.getAppTheme() ?: AppTheme.DEFAULT
+        appTheme = settingDataSource.getAppTheme() ?: AppTheme.PAPYRUS
     )
 
     override suspend fun migrateToPlatformV2() {

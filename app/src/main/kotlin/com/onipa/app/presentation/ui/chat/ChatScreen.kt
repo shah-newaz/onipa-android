@@ -38,11 +38,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.onipa.app.data.datastore.PromptHistoryState
+import com.onipa.app.presentation.ui.setting.PromptHistoryViewModel
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -330,6 +334,8 @@ fun ChatScreen(
                 }
             }
 
+            val promptHistoryViewModel: PromptHistoryViewModel = hiltViewModel()
+            val promptHistoryState by promptHistoryViewModel.state.collectAsStateWithLifecycle()
             val effortPlatforms = chatViewModel.enabledPlatformsInChat.mapNotNull { uid ->
                 appAllPlatforms.find { it.uid == uid }?.let { platform ->
                     resolvePlatformModel(platform, chatPlatformModels)
@@ -346,11 +352,13 @@ fun ChatScreen(
                     thinkingEffortControlState(effortPlatforms, chatRoom.thinkingEffort)
                 },
                 onThinkingEffortSelected = chatViewModel::updateThinkingEffort,
+                promptHistoryState = promptHistoryState,
                 selectedAttachments = selectedAttachments,
                 onFileSelected = { filePath -> chatViewModel.addSelectedFile(filePath) },
                 onFileRemoved = { filePath -> chatViewModel.removeSelectedFile(filePath) },
                 onCancelButtonClick = chatViewModel::cancelActiveRuns
             ) {
+                val sentText = chatViewModel.question.text.toString()
                 if (!requestedNotificationPermission &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -364,6 +372,9 @@ fun ChatScreen(
                     sendAfterLocalNetworkPermission = true
                     localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                 } else {
+                    if (sentText.isNotBlank()) {
+                        promptHistoryViewModel.recordSent(sentText)
+                    }
                     chatViewModel.askQuestion()
                     focusManager.clearFocus()
                 }
@@ -834,6 +845,7 @@ fun ChatInputBox(
     isRunning: Boolean = false,
     thinkingEffortState: ThinkingEffortControlState? = null,
     onThinkingEffortSelected: (String?) -> Unit = {},
+    promptHistoryState: PromptHistoryState = PromptHistoryState(),
     selectedAttachments: List<ChatAttachmentDraft> = emptyList(),
     onFileSelected: (String) -> Unit = {},
     onFileRemoved: (String) -> Unit = {},
@@ -846,6 +858,8 @@ fun ChatInputBox(
     val scope = rememberCoroutineScope()
     val draftFlush = remember { DraftFlushHandle() }
     var hasQuestionText by remember { mutableStateOf(false) }
+    var historyIndex by remember { mutableStateOf(-1) }
+    var stashedDraft by remember { mutableStateOf("") }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -869,11 +883,70 @@ fun ChatInputBox(
         shadowElevation = 2.dp
     ) {
         Column {
-            thinkingEffortState?.let { state ->
-                ThinkingEffortControl(
-                    state = state,
-                    onSelect = onThinkingEffortSelected
-                )
+            val showHistoryControls = promptHistoryState.enabled &&
+                (thinkingEffortState != null || promptHistoryState.entries.isNotEmpty())
+            if (thinkingEffortState != null || showHistoryControls) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        thinkingEffortState?.let { state ->
+                            ThinkingEffortControl(
+                                state = state,
+                                onSelect = onThinkingEffortSelected
+                            )
+                        }
+                    }
+                    if (showHistoryControls) {
+                        val entries = promptHistoryState.entries
+                        val canGoUp = chatEnabled && entries.isNotEmpty() && historyIndex < entries.lastIndex
+                        val canGoDown = chatEnabled && historyIndex >= 0
+                        IconButton(
+                            enabled = canGoUp,
+                            onClick = {
+                                if (historyIndex == -1) {
+                                    draftFlush.flush(inputState)
+                                    stashedDraft = inputState.text.toString()
+                                }
+                                val nextIndex = (historyIndex + 1).coerceAtMost(entries.lastIndex)
+                                historyIndex = nextIndex
+                                inputState.setTextAndPlaceCursorAtEnd(entries[nextIndex])
+                            },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.prompt_history_previous),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = if (canGoUp) 0.78f else 0.28f
+                                ),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            enabled = canGoDown,
+                            onClick = {
+                                val nextIndex = historyIndex - 1
+                                historyIndex = nextIndex
+                                val restored = if (nextIndex < 0) stashedDraft else entries[nextIndex]
+                                inputState.setTextAndPlaceCursorAtEnd(restored)
+                            },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.prompt_history_next),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = if (canGoDown) 0.78f else 0.28f
+                                ),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
             if (selectedAttachments.isNotEmpty()) {
                 FileThumbnailRow(
@@ -923,6 +996,8 @@ fun ChatInputBox(
                     } else {
                         {
                             draftFlush.flush(inputState)
+                            historyIndex = -1
+                            stashedDraft = ""
                             onSendButtonClick()
                         }
                     }

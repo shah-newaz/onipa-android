@@ -49,6 +49,7 @@ import com.onipa.app.presentation.common.RadioItem
 import com.onipa.app.presentation.common.SettingItem
 import com.onipa.app.presentation.common.SettingsSection
 import com.onipa.app.presentation.lock.AppLockSetting
+import com.onipa.app.presentation.ui.setting.PromptHistorySetting
 import com.onipa.app.util.getAppThemeTitle
 import com.onipa.app.util.getClientTypeDisplayName
 import com.onipa.app.util.getDynamicThemeTitle
@@ -105,6 +106,7 @@ fun SettingScreen(
         ) {
             SettingsSection(title = stringResource(R.string.appearance)) {
                 ThemeSetting { settingViewModel.openThemeDialog() }
+                PromptHistorySetting()
             }
             SettingsSection(title = stringResource(R.string.security)) {
                 AppLockSetting()

@@ -9,7 +9,7 @@ import com.onipa.app.data.model.AppTheme
 import com.onipa.app.data.model.DynamicTheme
 import com.onipa.app.data.model.ThemeMode
 
-val LocalAppTheme = compositionLocalOf { AppTheme.DEFAULT }
+val LocalAppTheme = compositionLocalOf { AppTheme.PAPYRUS }
 val LocalDynamicTheme = compositionLocalOf { DynamicTheme.OFF }
 val LocalThemeMode = compositionLocalOf { ThemeMode.SYSTEM }
 val LocalThemeViewModel = compositionLocalOf<ThemeViewModel> {

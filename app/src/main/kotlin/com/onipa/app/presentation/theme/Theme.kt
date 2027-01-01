@@ -443,7 +443,7 @@ private val papyrusLightScheme = lightColorScheme(
 
 @Composable
 fun OnipaTheme(
-    appTheme: AppTheme = AppTheme.DEFAULT,
+    appTheme: AppTheme = AppTheme.PAPYRUS,
     dynamicTheme: DynamicTheme = DynamicTheme.OFF,
     themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit
