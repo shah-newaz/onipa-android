@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
@@ -85,8 +86,10 @@ fun UserChatBubble(
     files: List<String> = emptyList(),
     contentIdentity: Any = text,
     canEdit: Boolean = false,
+    canDelete: Boolean = false,
     onCopyClick: () -> Unit = {},
-    onEditClick: () -> Unit = {}
+    onEditClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {}
 ) {
     val cardColor = CardColors(
         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -127,8 +130,10 @@ fun UserChatBubble(
     if (isActionsSheetOpen) {
         MessageActionsSheet(
             canEdit = canEdit,
+            canDelete = canDelete,
             onCopy = onCopyClick,
             onEdit = onEditClick,
+            onDelete = onDeleteClick,
             onDismissRequest = { isActionsSheetOpen = false }
         )
     }
@@ -149,6 +154,8 @@ fun OpponentChatBubble(
     toolEvents: List<ToolEvent> = emptyList(),
     contentIdentity: Any = text,
     canEdit: Boolean = false,
+    canDelete: Boolean = false,
+    hasContent: Boolean = true,
     revisionIndexLabel: String? = null,
     canShowPreviousRevision: Boolean = false,
     canShowNextRevision: Boolean = false,
@@ -157,6 +164,7 @@ fun OpponentChatBubble(
     onViewFull: (String) -> Unit = {},
     onRetryClick: () -> Unit = {},
     onEditClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     onShowPreviousRevision: () -> Unit = {},
     onShowNextRevision: () -> Unit = {}
 ) {
@@ -275,7 +283,7 @@ fun OpponentChatBubble(
             Row(
                 modifier = Modifier.padding(start = 16.dp)
             ) {
-                if (!isError && (text.isNotBlank() || images.isEmpty())) {
+                if (hasContent && !isError && (text.isNotBlank() || images.isEmpty())) {
                     CopyTextIcon(onCopyClick)
                     Spacer(modifier = Modifier.width(8.dp))
                     SelectTextIcon(onSelectClick)
@@ -287,6 +295,10 @@ fun OpponentChatBubble(
                 if (canRetry) {
                     Spacer(modifier = Modifier.width(8.dp))
                     RetryIcon(onRetryClick)
+                }
+                if (canDelete && hasContent) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    DeleteMessageIcon(onDeleteClick)
                 }
             }
             if (canRetry) {
@@ -453,6 +465,16 @@ private fun EditTextIcon(onEditClick: () -> Unit) {
         Icon(
             imageVector = Icons.Outlined.Edit,
             contentDescription = stringResource(R.string.edit)
+        )
+    }
+}
+
+@Composable
+private fun DeleteMessageIcon(onDeleteClick: () -> Unit) {
+    IconButton(onClick = onDeleteClick) {
+        Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = stringResource(R.string.delete)
         )
     }
 }

@@ -773,6 +773,62 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    fun deleteUserMessage(turnIndex: Int) {
+        if (activeSend != null || _loadingStates.value.any { it != LoadingState.Idle } || _isContextBusy.value) return
+        val current = _groupedMessages.value
+        if (turnIndex !in current.userMessages.indices) return
+
+        val removedUserId = current.userMessages[turnIndex].id
+        val removedAssistantIds = current.assistantMessages.getOrNull(turnIndex)
+            .orEmpty()
+            .mapNotNull { it.id.takeIf { id -> id > 0 } }
+            .toSet()
+
+        _groupedMessages.update { removeUserTurn(it, turnIndex) }
+        _indexStates.update { states ->
+            if (turnIndex in states.indices) {
+                states.toMutableList().apply { removeAt(turnIndex) }
+            } else {
+                states
+            }
+        }
+        if (_messageEditSession.value?.let { session ->
+                session.turnIndex == turnIndex ||
+                    (removedUserId > 0 && session.message.id == removedUserId) ||
+                    session.message.id in removedAssistantIds
+            } == true
+        ) {
+            discardMessageEditDialog()
+        }
+        persistCurrentChatSnapshot(allowEmpty = true)
+    }
+
+    fun deleteAssistantMessage(turnIndex: Int, platformIndex: Int) {
+        if (activeSend != null || _loadingStates.value.any { it != LoadingState.Idle } || _isContextBusy.value) return
+        val current = _groupedMessages.value
+        val platformUid = current.assistantMessages
+            .getOrNull(turnIndex)
+            ?.getOrNull(platformIndex)
+            ?.platformType
+            ?: enabledPlatformsInChat.getOrNull(platformIndex)
+            ?: return
+
+        val chatId = _chatRoom.value.id.coerceAtLeast(0)
+        val updated = clearAssistantSlot(current, turnIndex, platformIndex, chatId, platformUid)
+        if (updated == current) return
+
+        _groupedMessages.value = updated
+        if (_messageEditSession.value?.let { session ->
+                session.role == MessageEditRole.ASSISTANT &&
+                    session.turnIndex == turnIndex &&
+                    session.platformIndex == platformIndex
+            } == true
+        ) {
+            discardMessageEditDialog()
+        }
+        persistCurrentChatSnapshot()
+    }
+
     fun showPreviousAssistantRevision(turnIndex: Int, platformIndex: Int) {
         updateAssistantRevisionSelection(turnIndex, platformIndex) { message ->
             when {
@@ -813,11 +869,17 @@ class ChatViewModel @Inject constructor(
                 appendLine(message.content)
                 appendLine()
 
-                _groupedMessages.value.assistantMessages[i].forEach { message ->
-                    val platformName = message.platformType
+                _groupedMessages.value.assistantMessages[i].forEach { assistantMessage ->
+                    val hasExportableContent = assistantMessage.effectiveContent().isNotBlank() ||
+                        assistantMessage.effectiveThoughts().isNotBlank() ||
+                        assistantMessage.effectiveTimeline().isNotEmpty() ||
+                        assistantMessage.attachments.isNotEmpty() ||
+                        assistantMessage.effectiveRunId()?.let(_toolEventsByRun.value::get).orEmpty().isNotEmpty()
+                    if (!hasExportableContent) return@forEach
+                    val platformName = assistantMessage.platformType
                         ?.let { _platformsInApp.value.getPlatformName(it) }
                         ?: "Unknown"
-                    append(formatAssistantExport(platformName, message, _toolEventsByRun.value, toolTraceLabels, legacyOrderNotice))
+                    append(formatAssistantExport(platformName, assistantMessage, _toolEventsByRun.value, toolTraceLabels, legacyOrderNotice))
                 }
             }
         }
@@ -1666,13 +1728,13 @@ class ChatViewModel @Inject constructor(
         chatThinkingEffort = _chatRoom.value.thinkingEffort
     )
 
-    private fun persistCurrentChatSnapshot() {
+    private fun persistCurrentChatSnapshot(allowEmpty: Boolean = false) {
         if (activeSend != null) return
         viewModelScope.launch {
             val chatRoom = _chatRoom.value
             val groupedMessages = _groupedMessages.value
             if (chatRoom.id <= 0) return@launch
-            if (groupedMessages.userMessages.isEmpty()) return@launch
+            if (!allowEmpty && groupedMessages.userMessages.isEmpty()) return@launch
             // saveChat inserts rows without an id and deletes saved rows missing from the list, so
             // a screen that still shows an unsaved turn must not be written.
             if (groupedMessages.userMessages.any { it.id == 0 }) return@launch
@@ -2097,4 +2159,34 @@ internal fun updateAssistantSlot(
     assistantMessages[turnIndex] = updatedTurnMessages
 
     return groupedMessages.copy(assistantMessages = assistantMessages)
+}
+
+internal fun removeUserTurn(
+    groupedMessages: ChatViewModel.GroupedMessages,
+    turnIndex: Int
+): ChatViewModel.GroupedMessages {
+    if (turnIndex !in groupedMessages.userMessages.indices) return groupedMessages
+
+    val updatedUsers = groupedMessages.userMessages.toMutableList().apply { removeAt(turnIndex) }
+    val updatedAssistants = groupedMessages.assistantMessages.toMutableList().apply {
+        if (turnIndex in indices) removeAt(turnIndex)
+    }
+    return groupedMessages.copy(
+        userMessages = updatedUsers,
+        assistantMessages = updatedAssistants
+    )
+}
+
+internal fun clearAssistantSlot(
+    groupedMessages: ChatViewModel.GroupedMessages,
+    turnIndex: Int,
+    platformIndex: Int,
+    chatId: Int,
+    platformUid: String
+): ChatViewModel.GroupedMessages = updateAssistantSlot(
+    groupedMessages = groupedMessages,
+    turnIndex = turnIndex,
+    platformIndex = platformIndex
+) {
+    createEmptyAssistantMessage(chatId = chatId, platformUid = platformUid)
 }

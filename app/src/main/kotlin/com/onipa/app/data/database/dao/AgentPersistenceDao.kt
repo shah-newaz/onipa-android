@@ -204,23 +204,34 @@ interface AgentPersistenceDao {
 
     @Transaction
     suspend fun persistAgentRetry(request: PersistAgentRetryRequest): PersistAgentRetryResult {
-        require(request.userMessage.id > 0 && request.assistantMessage.id > 0)
-        require(request.userMessage.chatId == request.assistantMessage.chatId)
+        require(request.userMessage.id > 0)
 
-        val previousRevision = request.assistantMessage.snapshotLatestAssistantRevision(request.run.createdAt)
-        val assistantMessage = request.assistantMessage.copy(
-            content = "",
-            thoughts = "",
-            timeline = emptyList(),
-            attachments = emptyList(),
-            revisions = previousRevision
-                ?.let { listOf(it) + request.assistantMessage.revisions }
-                ?: request.assistantMessage.revisions,
-            activeRevisionIndex = ACTIVE_REVISION_LATEST,
-            currentRunId = request.run.runId,
-            createdAt = request.run.createdAt
-        )
-        updateMessage(assistantMessage)
+        val assistantMessage = if (request.assistantMessage.id > 0) {
+            require(request.userMessage.chatId == request.assistantMessage.chatId)
+            val previousRevision = request.assistantMessage.snapshotLatestAssistantRevision(request.run.createdAt)
+            request.assistantMessage.copy(
+                content = "",
+                thoughts = "",
+                timeline = emptyList(),
+                attachments = emptyList(),
+                revisions = previousRevision
+                    ?.let { listOf(it) + request.assistantMessage.revisions }
+                    ?: request.assistantMessage.revisions,
+                activeRevisionIndex = ACTIVE_REVISION_LATEST,
+                currentRunId = request.run.runId,
+                createdAt = request.run.createdAt
+            ).also { updateMessage(it) }
+        } else {
+            val inserted = MessageV2(
+                chatId = request.userMessage.chatId,
+                content = "",
+                linkedMessageId = request.userMessage.id,
+                platformType = request.run.profileUid,
+                currentRunId = request.run.runId,
+                createdAt = request.run.createdAt
+            )
+            inserted.copy(id = insertMessage(inserted).toInt())
+        }
 
         val run = AgentRun(
             runId = request.run.runId,

@@ -540,6 +540,66 @@ class ChatViewModelSendTest {
         assertEquals(listOf("Reply to one", "Reply to two", "Reply to three"), repo.newAssistantContents())
     }
 
+    @Test
+    fun `deleteUserMessage removes the turn and persists an empty snapshot when last`() = runBlocking {
+        val repo = FakeChatRepository()
+        val vm = readyViewModel(repo)
+
+        onMain { vm.deleteUserMessage(0) }
+        eventually { repo.savedSnapshots.isNotEmpty() }
+        settle()
+
+        val state = onMain { observe(vm) }
+        assertTrue(state.userContents.isEmpty())
+        assertTrue(vm.indexStates.value.isEmpty())
+        assertEquals(listOf(emptyList<MessageV2>()), repo.savedSnapshots.toList())
+    }
+
+    @Test
+    fun `deleteAssistantMessage clears the response and keeps the user message`() = runBlocking {
+        val repo = FakeChatRepository()
+        val vm = readyViewModel(repo)
+
+        onMain { vm.deleteAssistantMessage(turnIndex = 0, platformIndex = 0) }
+        eventually { repo.savedSnapshots.isNotEmpty() }
+        settle()
+
+        val grouped = onMain { vm.groupedMessages.value }
+        assertEquals(listOf("earlier"), grouped.userMessages.map { it.content })
+        assertEquals("", grouped.assistantMessages.single().single().content)
+        assertEquals(0, grouped.assistantMessages.single().single().id)
+        assertEquals(listOf("earlier"), repo.savedSnapshots.last().map { it.content })
+        assertTrue(repo.savedSnapshots.last().all { it.platformType == null })
+    }
+
+    @Test
+    fun `delete actions are ignored while a send is active`() = runBlocking {
+        val repo = FakeChatRepository()
+        val validationEntered = CompletableDeferred<Unit>()
+        val validationGate = CompletableDeferred<Unit>()
+        repo.validate = { _, _ ->
+            validationEntered.complete(Unit)
+            validationGate.await()
+            null
+        }
+        val vm = readyViewModel(repo)
+
+        send(vm, "in flight")
+        withTimeout(3_000) { validationEntered.await() }
+        onMain {
+            vm.deleteUserMessage(0)
+            vm.deleteAssistantMessage(0, 0)
+        }
+        settle()
+
+        assertTrue(repo.savedSnapshots.isEmpty())
+        assertEquals(listOf("earlier", "in flight"), onMain { observe(vm) }.userContents)
+
+        onMain { vm.cancelActiveRuns() }
+        validationGate.complete(Unit)
+        awaitIdle(vm)
+    }
+
     private data class Observed(
         val composer: String,
         val userContents: List<String>,

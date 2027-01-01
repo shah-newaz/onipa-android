@@ -70,7 +70,7 @@
                 <data
                     android:host="oauth"
                     android:pathPrefix="/mcp/"
-                    android:scheme="com.onipa.app" />
+                    android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
         <provider

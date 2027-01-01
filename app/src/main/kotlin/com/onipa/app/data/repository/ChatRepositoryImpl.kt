@@ -730,6 +730,7 @@ class ChatRepositoryImpl @Inject constructor(
             messages = messages,
             chatPlatformModels = chatPlatformModels.filterKeys { it in chatRoom.enabledPlatform }
         )
+        generatedImageStore.deleteUnused(messageV2Dao::isGeneratedImageUsed)
 
         return chatRoom
     }

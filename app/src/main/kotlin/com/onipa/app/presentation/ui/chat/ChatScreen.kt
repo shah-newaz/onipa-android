@@ -60,7 +60,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
@@ -155,6 +154,7 @@ fun ChatScreen(
     val isContextBusy by chatViewModel.isContextBusy.collectAsStateWithLifecycle()
     var isContextPlatformPickerOpen by rememberSaveable { mutableStateOf(false) }
     var isPlatformPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingMessageDelete by remember { mutableStateOf<PendingMessageDelete?>(null) }
     val enabledPlatformsInChat by chatViewModel.enabledPlatformsInChatState.collectAsStateWithLifecycle()
     val messageEditSession by chatViewModel.messageEditSession.collectAsStateWithLifecycle()
     val isSelectTextSheetOpen by chatViewModel.isSelectTextSheetOpen.collectAsStateWithLifecycle()
@@ -307,6 +307,18 @@ fun ChatScreen(
                             maximumOpponentChatBubbleWidth = maximumOpponentChatBubbleWidth,
                             onEditQuestion = chatViewModel::openUserMessageEditDialog,
                             onEditAssistant = chatViewModel::openAssistantMessageEditDialog,
+                            onDeleteQuestion = { turnIndex, hasResponse ->
+                                pendingMessageDelete = PendingMessageDelete.UserTurn(
+                                    turnIndex = turnIndex,
+                                    hasResponse = hasResponse
+                                )
+                            },
+                            onDeleteAssistant = { turnIndex, platformIndex ->
+                                pendingMessageDelete = PendingMessageDelete.AssistantResponse(
+                                    turnIndex = turnIndex,
+                                    platformIndex = platformIndex
+                                )
+                            },
                             onCopyText = { copiedText ->
                                 scope.launch {
                                     clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText(copiedText, copiedText)))
@@ -501,7 +513,46 @@ fun ChatScreen(
                 )
             }
         }
+
+        pendingMessageDelete?.let { pending ->
+            when (pending) {
+                is PendingMessageDelete.UserTurn -> {
+                    DeleteMessageConfirmationDialog(
+                        title = stringResource(R.string.delete_message),
+                        message = stringResource(
+                            if (pending.hasResponse) {
+                                R.string.delete_message_and_response_confirmation
+                            } else {
+                                R.string.delete_message_confirmation
+                            }
+                        ),
+                        onDismissRequest = { pendingMessageDelete = null },
+                        onConfirmRequest = {
+                            pendingMessageDelete = null
+                            chatViewModel.deleteUserMessage(pending.turnIndex)
+                        }
+                    )
+                }
+
+                is PendingMessageDelete.AssistantResponse -> {
+                    DeleteMessageConfirmationDialog(
+                        title = stringResource(R.string.delete_response),
+                        message = stringResource(R.string.delete_response_confirmation),
+                        onDismissRequest = { pendingMessageDelete = null },
+                        onConfirmRequest = {
+                            pendingMessageDelete = null
+                            chatViewModel.deleteAssistantMessage(pending.turnIndex, pending.platformIndex)
+                        }
+                    )
+                }
+            }
+        }
     }
+}
+
+private sealed interface PendingMessageDelete {
+    data class UserTurn(val turnIndex: Int, val hasResponse: Boolean) : PendingMessageDelete
+    data class AssistantResponse(val turnIndex: Int, val platformIndex: Int) : PendingMessageDelete
 }
 
 @Composable
@@ -523,6 +574,8 @@ private fun ChatMessagePair(
     maximumOpponentChatBubbleWidth: Dp,
     onEditQuestion: (MessageV2) -> Unit,
     onEditAssistant: (Int, Int) -> Unit,
+    onDeleteQuestion: (Int, Boolean) -> Unit,
+    onDeleteAssistant: (Int, Int) -> Unit,
     onCopyText: (String) -> Unit,
     onPlatformClick: (Int, Int) -> Unit,
     onSelectText: (String) -> Unit,
@@ -548,7 +601,28 @@ private fun ChatMessagePair(
     val selectedPlatformUid = enabledPlatformsInChat.getOrElse(platformIndexState) { "" }
     val isCurrentPlatformLoading =
         loadingStates.getOrElse(platformIndexState) { ChatViewModel.LoadingState.Idle } == ChatViewModel.LoadingState.Loading
+    val isAnyPlatformLoading = shouldShowReplyLoadingIndicator(
+        isActiveMessage = isActiveMessage,
+        loadingStates = loadingStates
+    )
+    val hasSelectedAssistantContent = hasAssistantMessageContent(
+        message = selectedAssistantMessage,
+        agentRun = agentRun,
+        runNotices = selectedRunId?.let(runNoticesById::get).orEmpty(),
+        toolEvents = toolEvents
+    )
+    val hasAnyAssistantContent = assistantMessages.any { candidate ->
+        val candidateRunId = candidate.effectiveRunId()
+        hasAssistantMessageContent(
+            message = candidate,
+            agentRun = candidateRunId?.let(agentRunsById::get),
+            runNotices = candidateRunId?.let(runNoticesById::get).orEmpty(),
+            toolEvents = candidateRunId?.let(toolEventsByRun::get).orEmpty()
+        )
+    }
+    val showAssistantSection = isAnyPlatformLoading || hasAnyAssistantContent
     val canEdit = canUseChat && isIdle
+    val canDelete = isIdle
     val canRetry = canUseChat && isActiveMessage && !isCurrentPlatformLoading
     val isError = agentRun?.status == AgentRunStatus.FAILED && isAssistantErrorMessage(assistantContent)
 
@@ -565,92 +639,116 @@ private fun ChatMessagePair(
                 files = message.attachments.map { it.filePathForDisplay },
                 contentIdentity = chatMessagePairKey(message, messageIndex),
                 canEdit = canEdit,
+                canDelete = canDelete,
                 onCopyClick = { onCopyText(message.content) },
-                onEditClick = { onEditQuestion(message) }
+                onEditClick = { onEditQuestion(message) },
+                onDeleteClick = { onDeleteQuestion(messageIndex, hasAnyAssistantContent) }
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            Row(
+        if (showAssistantSection) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                OnipaIcon(
-                    loading = shouldShowReplyLoadingIndicator(
-                        isActiveMessage = isActiveMessage,
-                        loadingStates = loadingStates
-                    )
-                )
-                if (enabledPlatformsInChat.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp)
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        enabledPlatformsInChat.forEachIndexed { platformIndex, uid ->
-                            PlatformButton(
-                                name = enabledPlatformLookup[uid]?.name ?: stringResource(R.string.unknown),
-                                selected = platformIndexState == platformIndex,
-                                onPlatformClick = { onPlatformClick(messageIndex, platformIndex) }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OnipaIcon(loading = isAnyPlatformLoading)
+                    if (enabledPlatformsInChat.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            enabledPlatformsInChat.forEachIndexed { platformIndex, uid ->
+                                PlatformButton(
+                                    name = enabledPlatformLookup[uid]?.name ?: stringResource(R.string.unknown),
+                                    selected = platformIndexState == platformIndex,
+                                    onPlatformClick = { onPlatformClick(messageIndex, platformIndex) }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                         }
                     }
                 }
-            }
-            OpponentChatBubble(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .widthIn(max = maximumOpponentChatBubbleWidth),
-                canEdit = canEdit,
-                canRetry = canRetry,
-                isLoading = isActiveMessage && isCurrentPlatformLoading,
-                isError = isError,
-                text = assistantContent,
-                thoughts = assistantThoughts,
-                timeline = assistantTimeline,
-                attachments = selectedAssistantMessage?.attachments.orEmpty().map { it.filePathForDisplay },
-                agentRun = agentRun,
-                runNotices = selectedRunId?.let(runNoticesById::get).orEmpty(),
-                toolEvents = toolEvents,
-                contentIdentity = "$messageIndex:$selectedPlatformUid:${selectedRunId.orEmpty()}:${selectedAssistantMessage?.activeRevisionIndex}",
-                revisionIndexLabel = selectedAssistantMessage?.let { assistantMessage ->
-                    val totalRevisions = assistantMessage.revisions.size + 1
-                    if (assistantMessage.activeRevisionIndex == ACTIVE_REVISION_LATEST) {
-                        stringResource(
-                            R.string.revision_counter,
-                            totalRevisions,
-                            totalRevisions
-                        )
+                OpponentChatBubble(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .widthIn(max = maximumOpponentChatBubbleWidth),
+                    canEdit = canEdit,
+                    canDelete = canDelete,
+                    hasContent = hasSelectedAssistantContent,
+                    canRetry = canRetry,
+                    isLoading = isActiveMessage && isCurrentPlatformLoading,
+                    isError = isError,
+                    text = assistantContent,
+                    thoughts = assistantThoughts,
+                    timeline = assistantTimeline,
+                    attachments = selectedAssistantMessage?.attachments.orEmpty().map { it.filePathForDisplay },
+                    agentRun = agentRun,
+                    runNotices = selectedRunId?.let(runNoticesById::get).orEmpty(),
+                    toolEvents = toolEvents,
+                    contentIdentity = "$messageIndex:$selectedPlatformUid:${selectedRunId.orEmpty()}:${selectedAssistantMessage?.activeRevisionIndex}",
+                    revisionIndexLabel = if (hasSelectedAssistantContent) {
+                        selectedAssistantMessage?.let { assistantMessage ->
+                            val totalRevisions = assistantMessage.revisions.size + 1
+                            if (assistantMessage.activeRevisionIndex == ACTIVE_REVISION_LATEST) {
+                                stringResource(
+                                    R.string.revision_counter,
+                                    totalRevisions,
+                                    totalRevisions
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.revision_counter,
+                                    assistantMessage.revisions.size - assistantMessage.activeRevisionIndex,
+                                    totalRevisions
+                                )
+                            }
+                        }
                     } else {
-                        stringResource(
-                            R.string.revision_counter,
-                            assistantMessage.revisions.size - assistantMessage.activeRevisionIndex,
-                            totalRevisions
-                        )
-                    }
-                },
-                // Switching revisions saves a chat snapshot, which must not run while a send is pending.
-                canShowPreviousRevision = isIdle && canShowPreviousRevision,
-                canShowNextRevision = isIdle && canShowNextRevision,
-                onCopyClick = { onCopyText(assistantContent) },
-                onSelectClick = { onSelectText(assistantContent) },
-                onViewFull = onSelectText,
-                onRetryClick = { onRetry(messageIndex, platformIndexState) },
-                onEditClick = { onEditAssistant(messageIndex, platformIndexState) },
-                onShowPreviousRevision = { onShowPreviousRevision(messageIndex, platformIndexState) },
-                onShowNextRevision = { onShowNextRevision(messageIndex, platformIndexState) }
-            )
+                        null
+                    },
+                    // Switching revisions saves a chat snapshot, which must not run while a send is pending.
+                    canShowPreviousRevision = isIdle && canShowPreviousRevision,
+                    canShowNextRevision = isIdle && canShowNextRevision,
+                    onCopyClick = { onCopyText(assistantContent) },
+                    onSelectClick = { onSelectText(assistantContent) },
+                    onViewFull = onSelectText,
+                    onRetryClick = { onRetry(messageIndex, platformIndexState) },
+                    onEditClick = { onEditAssistant(messageIndex, platformIndexState) },
+                    onDeleteClick = { onDeleteAssistant(messageIndex, platformIndexState) },
+                    onShowPreviousRevision = { onShowPreviousRevision(messageIndex, platformIndexState) },
+                    onShowNextRevision = { onShowNextRevision(messageIndex, platformIndexState) }
+                )
+            }
         }
     }
+}
+
+internal fun hasAssistantMessageContent(
+    message: MessageV2?,
+    agentRun: AgentRun?,
+    runNotices: List<ChatRunNotice>,
+    toolEvents: List<ToolEvent>
+): Boolean {
+    if (message == null) return false
+    return message.effectiveContent().isNotBlank() ||
+        message.effectiveThoughts().isNotBlank() ||
+        message.effectiveTimeline().isNotEmpty() ||
+        message.attachments.isNotEmpty() ||
+        message.revisions.isNotEmpty() ||
+        message.currentRunId != null ||
+        agentRun != null ||
+        runNotices.isNotEmpty() ||
+        toolEvents.isNotEmpty()
 }
 
 private fun chatMessagePairKey(message: MessageV2, index: Int): String = "turn-${message.createdAt}-$index"

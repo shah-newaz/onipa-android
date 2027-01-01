@@ -51,8 +51,10 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MessageActionsSheet(
     canEdit: Boolean,
+    canDelete: Boolean = false,
     onCopy: () -> Unit,
     onEdit: () -> Unit,
+    onDelete: () -> Unit = {},
     onDismissRequest: () -> Unit
 ) {
     fun runAction(action: () -> Unit) {
@@ -86,9 +88,43 @@ internal fun MessageActionsSheet(
                 showTrailingIcon = false,
                 showLeadingIcon = false
             )
+            SettingItem(
+                title = stringResource(R.string.delete),
+                enabled = canDelete,
+                onItemClick = { runAction(onDelete) },
+                showTrailingIcon = false,
+                showLeadingIcon = false
+            )
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+internal fun DeleteMessageConfirmationDialog(
+    title: String,
+    message: String,
+    onDismissRequest: () -> Unit,
+    onConfirmRequest: () -> Unit
+) {
+    AlertDialog(
+        title = { Text(text = title) },
+        text = { Text(text = message) },
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            TextButton(onClick = onConfirmRequest) {
+                Text(
+                    text = stringResource(R.string.delete),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 @Composable

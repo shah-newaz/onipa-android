@@ -155,6 +155,11 @@
     <string name="deleted_chats">Deleted %d chats.</string>
     <string name="duplicated_chat">Duplicated chat.</string>
     <string name="delete_selected_chats">Delete selected chats?</string>
+    <string name="delete_message">Delete message?</string>
+    <string name="delete_message_confirmation">This will delete this message from the chat. This operation can\'t be undone.</string>
+    <string name="delete_message_and_response_confirmation">This will delete this message and its response from the chat. This operation can\'t be undone.</string>
+    <string name="delete_response">Delete response?</string>
+    <string name="delete_response_confirmation">This will delete this response from the chat. This operation can\'t be undone.</string>
     <string name="this_operation_can_t_be_undone">This operation can\'t be undone.</string>
     <string name="system_prompt">System Prompt</string>
     <string name="temperature">Temperature</string>

@@ -1,5 +1,6 @@
 package com.onipa.app.data.agent.tool
 
+import com.onipa.app.BuildConfig
 import com.onipa.app.data.database.entity.ToolConnection
 import com.onipa.app.data.database.entity.ToolConnectionAuthType
 import com.onipa.app.data.database.entity.ToolConnectionType
@@ -130,7 +131,7 @@ fun mcpOAuthConnectionUid(callbackUri: String): String? = runCatching { URI(call
 
 fun isMcpOAuthCallbackUri(callbackUri: String?): Boolean = callbackUri?.let(::mcpOAuthConnectionUid) != null
 
-const val MCP_OAUTH_SCHEME = "com.onipa.app"
+const val MCP_OAUTH_SCHEME = BuildConfig.APPLICATION_ID
 const val MCP_OAUTH_HOST = "oauth"
 
 private val MCP_CONNECTION_UID_PATTERN = Regex("[A-Za-z0-9_-]{1,96}")

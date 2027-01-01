@@ -816,4 +816,58 @@ class ChatViewModelRetryTest {
         assertEquals(true, partialErrorMessage.hasSendableAssistantPayload())
         assertEquals(true, attachmentOnlyMessage.hasSendableAssistantPayload())
     }
+
+    @Test
+    fun `removeUserTurn removes only the selected turn and paired responses`() {
+        val grouped = ChatViewModel.GroupedMessages(
+            userMessages = listOf(
+                MessageV2(id = 1, chatId = 7, content = "First", platformType = null),
+                MessageV2(id = 3, chatId = 7, content = "Second", platformType = null)
+            ),
+            assistantMessages = listOf(
+                listOf(MessageV2(id = 2, chatId = 7, content = "Reply 1", platformType = "p1")),
+                listOf(MessageV2(id = 4, chatId = 7, content = "Reply 2", platformType = "p1"))
+            )
+        )
+
+        val updated = removeUserTurn(grouped, 0)
+
+        assertEquals(listOf("Second"), updated.userMessages.map { it.content })
+        assertEquals(listOf("Reply 2"), updated.assistantMessages.single().map { it.content })
+        assertEquals(grouped, removeUserTurn(grouped, 5))
+    }
+
+    @Test
+    fun `clearAssistantSlot empties only the targeted platform response`() {
+        val grouped = ChatViewModel.GroupedMessages(
+            userMessages = listOf(
+                MessageV2(id = 1, chatId = 7, content = "Question", platformType = null)
+            ),
+            assistantMessages = listOf(
+                listOf(
+                    MessageV2(id = 2, chatId = 7, content = "Reply A", platformType = "p1", currentRunId = "r1"),
+                    MessageV2(id = 3, chatId = 7, content = "Reply B", platformType = "p2", currentRunId = "r2")
+                )
+            )
+        )
+
+        val updated = clearAssistantSlot(grouped, turnIndex = 0, platformIndex = 0, chatId = 7, platformUid = "p1")
+
+        assertEquals("", updated.assistantMessages[0][0].content)
+        assertNull(updated.assistantMessages[0][0].currentRunId)
+        assertEquals("Reply B", updated.assistantMessages[0][1].content)
+        assertEquals(listOf("Question", "Reply B"), persistableMessages(updated).map { it.content })
+    }
+
+    @Test
+    fun `hasAssistantMessageContent distinguishes deleted empty slots from populated or failed runs`() {
+        val empty = createEmptyAssistantMessage(chatId = 7, platformUid = "p1")
+        val populated = MessageV2(id = 2, chatId = 7, content = "Answer", platformType = "p1")
+        val failed = MessageV2(id = 3, chatId = 7, content = "", platformType = "p1", currentRunId = "run-1")
+
+        assertFalse(hasAssistantMessageContent(null, null, emptyList(), emptyList()))
+        assertFalse(hasAssistantMessageContent(empty, null, emptyList(), emptyList()))
+        assertTrue(hasAssistantMessageContent(populated, null, emptyList(), emptyList()))
+        assertTrue(hasAssistantMessageContent(failed, null, emptyList(), emptyList()))
+    }
 }
