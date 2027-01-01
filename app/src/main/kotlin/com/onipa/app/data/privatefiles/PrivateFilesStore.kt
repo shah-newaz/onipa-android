@@ -1,0 +1,236 @@
+package com.onipa.app.data.privatefiles
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.webkit.URLUtil
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PrivateFileEntry(
+    val id: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val createdAt: Long
+) {
+    val isImage: Boolean
+        get() = mimeType.startsWith("image/", ignoreCase = true) ||
+            IMAGE_EXTENSIONS.any { fileName.lowercase().endsWith(it) }
+
+    companion object {
+        private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic")
+    }
+}
+
+@Singleton
+class PrivateFilesStore @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) {
+    private val keyAlias = "onipa_private_files_aes_key"
+    private val keyStoreType = "AndroidKeyStore"
+    private val transformation = "AES/GCM/NoPadding"
+    private val ivSizeBytes = 12
+    private val tagLengthBits = 128
+
+    private val storageDir: File
+        get() = File(context.filesDir, "private_downloads").apply { mkdirs() }
+
+    private val indexFile: File
+        get() = File(storageDir, "index.enc")
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex()
+
+    private val _files = MutableStateFlow<List<PrivateFileEntry>>(emptyList())
+    val files: StateFlow<List<PrivateFileEntry>> = _files.asStateFlow()
+
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            _files.value = loadIndexLocked()
+        }
+    }
+
+    suspend fun downloadAndSave(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+        cookieHeader: String?
+    ): Result<PrivateFileEntry> = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                if (!userAgent.isNullOrBlank()) setRequestProperty("User-Agent", userAgent)
+                if (!cookieHeader.isNullOrBlank()) setRequestProperty("Cookie", cookieHeader)
+            }
+            try {
+                connection.connect()
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    error("Download failed (HTTP $code)")
+                }
+                val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
+                    ?: connection.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() }
+                    ?: "application/octet-stream"
+                val guessedName = URLUtil.guessFileName(url, contentDisposition, resolvedMime)
+                    .ifBlank { "download-${System.currentTimeMillis()}" }
+                val bytes = ByteArrayOutputStream().use { out ->
+                    connection.inputStream.use { input ->
+                        input.copyTo(out)
+                    }
+                    out.toByteArray()
+                }
+                saveEncryptedInternal(guessedName, resolvedMime, bytes)
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    suspend fun saveEncrypted(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): PrivateFileEntry = withContext(Dispatchers.IO) {
+        saveEncryptedInternal(fileName, mimeType, bytes)
+    }
+
+    private suspend fun saveEncryptedInternal(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): PrivateFileEntry {
+        val id = UUID.randomUUID().toString()
+        val encrypted = encrypt(bytes)
+        File(storageDir, "$id.enc").writeBytes(encrypted)
+        val entry = PrivateFileEntry(
+            id = id,
+            fileName = fileName,
+            mimeType = mimeType,
+            sizeBytes = bytes.size.toLong(),
+            createdAt = System.currentTimeMillis()
+        )
+        mutex.withLock {
+            val updated = listOf(entry) + loadIndexLocked()
+            saveIndexLocked(updated)
+            _files.value = updated
+        }
+        return entry
+    }
+
+    suspend fun decryptToBytes(id: String): ByteArray? = withContext(Dispatchers.IO) {
+        val target = File(storageDir, "$id.enc")
+        if (!target.isFile) return@withContext null
+        runCatching { decrypt(target.readBytes()) }.getOrNull()
+    }
+
+    suspend fun decryptToTempFile(entry: PrivateFileEntry): File? = withContext(Dispatchers.IO) {
+        val bytes = decryptToBytes(entry.id) ?: return@withContext null
+        val tempDir = File(context.cacheDir, "onipa_private_attach").apply { mkdirs() }
+        val safeName = entry.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outFile = File(tempDir, "${entry.id}_$safeName")
+        outFile.writeBytes(bytes)
+        outFile
+    }
+
+    suspend fun deletePermanently(id: String) = withContext(Dispatchers.IO) {
+        val target = File(storageDir, "$id.enc")
+        if (target.exists()) target.delete()
+        mutex.withLock {
+            val updated = loadIndexLocked().filterNot { it.id == id }
+            saveIndexLocked(updated)
+            _files.value = updated
+        }
+    }
+
+    suspend fun deleteAll() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            storageDir.listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+            }
+            _files.value = emptyList()
+        }
+    }
+
+    private fun loadIndexLocked(): List<PrivateFileEntry> {
+        if (!indexFile.isFile) return emptyList()
+        return runCatching {
+            val plaintext = decrypt(indexFile.readBytes())
+            json.decodeFromString<List<PrivateFileEntry>>(plaintext.decodeToString())
+                .filter { File(storageDir, "${it.id}.enc").isFile }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveIndexLocked(entries: List<PrivateFileEntry>) {
+        val raw = json.encodeToString(entries).encodeToByteArray()
+        indexFile.writeBytes(encrypt(raw))
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(keyStoreType).apply { load(null) }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, keyStoreType)
+        val spec = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+
+    private fun encrypt(plaintext: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(transformation)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plaintext)
+        return ByteArray(iv.size + ciphertext.size).apply {
+            System.arraycopy(iv, 0, this, 0, iv.size)
+            System.arraycopy(ciphertext, 0, this, iv.size, ciphertext.size)
+        }
+    }
+
+    private fun decrypt(payload: ByteArray): ByteArray {
+        require(payload.size > ivSizeBytes) { "Corrupt encrypted file" }
+        val iv = payload.copyOfRange(0, ivSizeBytes)
+        val ciphertext = payload.copyOfRange(ivSizeBytes, payload.size)
+        val cipher = Cipher.getInstance(transformation)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(tagLengthBits, iv))
+        return cipher.doFinal(ciphertext)
+    }
+}
+
+fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L * 1024L -> "%.1f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}

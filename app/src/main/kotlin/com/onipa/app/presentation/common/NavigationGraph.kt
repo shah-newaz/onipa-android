@@ -21,6 +21,8 @@ import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.onipa.app.presentation.theme.fastEffectsSpec
 import com.onipa.app.presentation.theme.fastSpatialSpec
+import com.onipa.app.presentation.ui.browser.BrowserScreen
+import com.onipa.app.presentation.ui.files.PrivateFilesScreen
 import com.onipa.app.presentation.ui.chat.ChatScreen
 import com.onipa.app.presentation.ui.home.HomeScreen
 import com.onipa.app.presentation.ui.migrate.MigrateScreen
@@ -70,6 +72,20 @@ fun SetupNavGraph(
         setupNavigation(navController)
         settingNavigation(navController, toolConnectionsViewModel, onLaunchOAuth)
         chatScreenNavigation(navController)
+        browserScreenNavigation(navController)
+        fileManagerScreenNavigation(navController)
+    }
+}
+
+fun NavGraphBuilder.browserScreenNavigation(navController: NavHostController) {
+    composable(Route.BROWSER) {
+        BrowserScreen(onBackAction = { navController.navigateUp() })
+    }
+}
+
+fun NavGraphBuilder.fileManagerScreenNavigation(navController: NavHostController) {
+    composable(Route.FILE_MANAGER) {
+        PrivateFilesScreen(onBackAction = { navController.navigateUp() })
     }
 }
 
@@ -159,6 +175,8 @@ fun NavGraphBuilder.homeScreenNavigation(navController: NavHostController) {
     composable(Route.CHAT_LIST) {
         HomeScreen(
             settingOnClick = { navController.navigate(Route.SETTING_ROUTE) { launchSingleTop = true } },
+            onBrowserClick = { navController.navigate(Route.BROWSER) { launchSingleTop = true } },
+            onFileManagerClick = { navController.navigate(Route.FILE_MANAGER) { launchSingleTop = true } },
             onExistingChatClick = { chatRoom ->
                 val enabledPlatformString = chatRoom.enabledPlatform.joinToString(",")
                 navController.navigate(

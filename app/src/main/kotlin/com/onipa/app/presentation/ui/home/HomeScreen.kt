@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -87,6 +90,8 @@ import com.onipa.app.util.getPlatformName
 fun HomeScreen(
     homeViewModel: HomeViewModel = hiltViewModel(),
     settingOnClick: () -> Unit,
+    onBrowserClick: () -> Unit = {},
+    onFileManagerClick: () -> Unit = {},
     onExistingChatClick: (ChatRoomV2) -> Unit,
     navigateToNewChat: (enabledPlatforms: List<String>) -> Unit
 ) {
@@ -172,10 +177,28 @@ fun HomeScreen(
                 chatListState.loadError == null &&
                 chatListState.chats.isNotEmpty()
             ) {
-                NewChatButton(
-                    expanded = listState.isScrollingUp(),
-                    onClick = startChat
-                )
+                val expanded = listState.isScrollingUp()
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = onBrowserClick,
+                        expanded = expanded,
+                        icon = { Icon(Icons.Outlined.Public, contentDescription = "Browser") },
+                        text = { Text(text = "Browser") }
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = onFileManagerClick,
+                        expanded = expanded,
+                        icon = { Icon(Icons.Outlined.Folder, contentDescription = "File Manager") },
+                        text = { Text(text = "File Manager") }
+                    )
+                    NewChatButton(
+                        expanded = expanded,
+                        onClick = startChat
+                    )
+                }
             }
         }
     ) { innerPadding ->

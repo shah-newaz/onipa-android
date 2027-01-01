@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.onipa.app.data.datastore.PromptHistoryState
+import com.onipa.app.presentation.ui.files.PrivateFilesPickerSheetContent
 import com.onipa.app.presentation.ui.setting.PromptHistoryViewModel
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -56,6 +57,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
@@ -858,6 +860,7 @@ fun ChatInputBox(
     val scope = rememberCoroutineScope()
     val draftFlush = remember { DraftFlushHandle() }
     var hasQuestionText by remember { mutableStateOf(false) }
+    var showPrivateFilePicker by remember { mutableStateOf(false) }
     var historyIndex by remember { mutableStateOf(-1) }
     var stashedDraft by remember { mutableStateOf("") }
 
@@ -962,7 +965,7 @@ fun ChatInputBox(
             ) {
                 IconButton(
                     enabled = chatEnabled,
-                    onClick = { filePickerLauncher.launch("image/*") }
+                    onClick = { showPrivateFilePicker = true }
                 ) {
                     Icon(
                         imageVector = ImageVector.vectorResource(R.drawable.ic_attach_file),
@@ -1015,6 +1018,16 @@ fun ChatInputBox(
                     }
                 }
             }
+        }
+    }
+    if (showPrivateFilePicker) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        ModalBottomSheet(onDismissRequest = { showPrivateFilePicker = false }) {
+            PrivateFilesPickerSheetContent(
+                onPickFilePath = onFileSelected,
+                onBrowseSystemFiles = { filePickerLauncher.launch("*/*") },
+                onDismiss = { showPrivateFilePicker = false }
+            )
         }
     }
 }
