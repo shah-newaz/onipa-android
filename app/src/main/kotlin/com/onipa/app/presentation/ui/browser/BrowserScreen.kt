@@ -640,7 +640,7 @@ fun BrowserScreen(
                         headlineContent = { Text("Save image (encrypted)") },
                         modifier = Modifier.clickable {
                             longPressTarget = null
-                            saveEncryptedUrl(target.url, mimeHint = "image/*")
+                            saveEncryptedUrl(target.url, mimeHint = null)
                         }
                     )
                 }

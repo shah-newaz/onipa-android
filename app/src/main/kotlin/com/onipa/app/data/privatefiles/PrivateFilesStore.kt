@@ -3,12 +3,14 @@ package com.onipa.app.data.privatefiles
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -94,18 +96,22 @@ class PrivateFilesStore @Inject constructor(
                 if (code !in 200..299) {
                     error("Download failed (HTTP $code)")
                 }
-                val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
-                    ?: connection.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() }
+                val serverMime = connection.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() }
+                val hintMime = mimeType?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() && !it.contains('*') }
+                val resolvedMime = serverMime?.takeIf { !it.equals("application/octet-stream", ignoreCase = true) }
+                    ?: hintMime
+                    ?: serverMime
                     ?: "application/octet-stream"
-                val guessedName = URLUtil.guessFileName(url, contentDisposition, resolvedMime)
-                    .ifBlank { "download-${System.currentTimeMillis()}" }
+                val disposition = contentDisposition?.takeIf { it.isNotBlank() }
+                    ?: connection.getHeaderField("Content-Disposition")
+                val rawName = resolveFileName(url, disposition, resolvedMime)
                 val bytes = ByteArrayOutputStream().use { out ->
                     connection.inputStream.use { input ->
                         input.copyTo(out)
                     }
                     out.toByteArray()
                 }
-                saveEncryptedInternal(guessedName, resolvedMime, bytes)
+                saveEncryptedInternal(rawName, resolvedMime, bytes)
             } finally {
                 connection.disconnect()
             }
@@ -128,19 +134,81 @@ class PrivateFilesStore @Inject constructor(
         val id = UUID.randomUUID().toString()
         val encrypted = encrypt(bytes)
         File(storageDir, "$id.enc").writeBytes(encrypted)
-        val entry = PrivateFileEntry(
-            id = id,
-            fileName = fileName,
-            mimeType = mimeType,
-            sizeBytes = bytes.size.toLong(),
-            createdAt = System.currentTimeMillis()
-        )
-        mutex.withLock {
-            val updated = listOf(entry) + loadIndexLocked()
+        val entry = mutex.withLock {
+            val existing = loadIndexLocked()
+            val uniqueName = makeUniqueFileName(fileName, existing.map { it.fileName })
+            val newEntry = PrivateFileEntry(
+                id = id,
+                fileName = uniqueName,
+                mimeType = mimeType,
+                sizeBytes = bytes.size.toLong(),
+                createdAt = System.currentTimeMillis()
+            )
+            val updated = listOf(newEntry) + existing
             saveIndexLocked(updated)
             _files.value = updated
+            newEntry
         }
         return entry
+    }
+
+    private fun resolveFileName(url: String, contentDisposition: String?, mimeType: String): String {
+        val fromDisposition = contentDisposition?.let { disp ->
+            val utf8Match = Regex("filename\\*=UTF-8''([^;\\r\\n]+)", RegexOption.IGNORE_CASE).find(disp)
+            val plainMatch = Regex("filename=\"?([^\";\\r\\n]+)\"?", RegexOption.IGNORE_CASE).find(disp)
+            when {
+                utf8Match != null -> runCatching {
+                    URLDecoder.decode(utf8Match.groupValues[1].trim(), "UTF-8")
+                }.getOrNull()
+                plainMatch != null -> plainMatch.groupValues[1].trim()
+                else -> null
+            }
+        }?.takeIf { it.isNotBlank() }
+
+        val fromUrl = runCatching {
+            val path = URL(url).path
+            val last = path.substringAfterLast('/')
+            if (last.isNotBlank() && last != "/" && !last.equals("download", ignoreCase = true)) {
+                URLDecoder.decode(last, "UTF-8")
+            } else {
+                null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        val baseCandidate = fromDisposition
+            ?: fromUrl
+            ?: URLUtil.guessFileName(url, contentDisposition, mimeType)
+            .ifBlank { "download-${System.currentTimeMillis()}" }
+
+        val cleaned = baseCandidate.replace(Regex("[/\\\\:*?\"<>|]"), "_").trim()
+        val extFromMime = MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(mimeType.lowercase())
+            ?.takeIf { it.isNotBlank() }
+
+        return when {
+            extFromMime != null && cleaned.endsWith(".bin", ignoreCase = true) -> {
+                cleaned.dropLast(4) + ".$extFromMime"
+            }
+            extFromMime != null && !cleaned.contains('.') -> "$cleaned.$extFromMime"
+            else -> cleaned
+        }
+    }
+
+    private fun makeUniqueFileName(desired: String, existingNames: List<String>): String {
+        val lowerExisting = existingNames.map { it.lowercase() }.toSet()
+        if (desired.lowercase() !in lowerExisting) return desired
+        val dot = desired.lastIndexOf('.')
+        val (stem, ext) = if (dot > 0) {
+            desired.substring(0, dot) to desired.substring(dot)
+        } else {
+            desired to ""
+        }
+        var counter = 1
+        while (true) {
+            val candidate = "$stem($counter)$ext"
+            if (candidate.lowercase() !in lowerExisting) return candidate
+            counter++
+        }
     }
 
     suspend fun decryptToBytes(id: String): ByteArray? = withContext(Dispatchers.IO) {
