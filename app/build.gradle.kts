@@ -116,6 +116,7 @@ extensions.configure<ApplicationExtension> {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = isYaiBuild
     }
     packaging {
         jniLibs.useLegacyPackaging = true
