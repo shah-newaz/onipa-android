@@ -60,15 +60,48 @@ internal sealed interface ChatMarkdownSegment {
 }
 
 private val MARKDOWN_MEDIA_REGEX = Regex("""!\[([^\]]*)\]\((https?://[^\s)]+)\)""")
+private val GENERATED_MEDIA_LINK_REGEX = Regex("""\[[^\]]*\]\((https?://[^\s)]+/(?:v1/)?images/[^\s)]+)\)""")
+private val BARE_GENERATED_MEDIA_URL_REGEX = Regex("""https?://[^\s)>\]"']+/(?:v1/)?images/[^\s)>\]"']+""")
+
+internal fun stripGeneratedMediaUrls(text: String, extractedUrls: Set<String>): String {
+    var cleaned = GENERATED_MEDIA_LINK_REGEX.replace(text, "")
+    cleaned = BARE_GENERATED_MEDIA_URL_REGEX.replace(cleaned, "")
+    for (url in extractedUrls) {
+        val escaped = Regex.escape(url)
+        cleaned = Regex("""\[[^\]]*\]\($escaped\)""").replace(cleaned, "")
+        cleaned = cleaned.replace(url, "")
+    }
+    return cleaned
+        .lines()
+        .map { it.trimEnd() }
+        .joinToString("\n")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+}
 
 internal fun splitMarkdownMediaSegments(content: String): List<ChatMarkdownSegment> {
     val matches = MARKDOWN_MEDIA_REGEX.findAll(content).toList()
-    if (matches.isEmpty()) return listOf(ChatMarkdownSegment.MarkdownText(content))
+    if (matches.isEmpty()) {
+        val bareUrls = BARE_GENERATED_MEDIA_URL_REGEX.findAll(content).map { it.value.trim() }.toList()
+        if (bareUrls.isEmpty()) {
+            return listOf(ChatMarkdownSegment.MarkdownText(content))
+        }
+        val cleaned = stripGeneratedMediaUrls(content, bareUrls.toSet())
+        val segments = mutableListOf<ChatMarkdownSegment>()
+        if (cleaned.isNotBlank()) {
+            segments.add(ChatMarkdownSegment.MarkdownText(cleaned))
+        }
+        bareUrls.distinct().forEach { url ->
+            segments.add(ChatMarkdownSegment.Media(url = url, alt = ""))
+        }
+        return segments
+    }
+    val extractedUrls = matches.map { it.groupValues[2].trim() }.toSet()
     val segments = mutableListOf<ChatMarkdownSegment>()
     var cursor = 0
     for (match in matches) {
         if (match.range.first > cursor) {
-            val before = content.substring(cursor, match.range.first)
+            val before = stripGeneratedMediaUrls(content.substring(cursor, match.range.first), extractedUrls)
             if (before.isNotBlank()) {
                 segments.add(ChatMarkdownSegment.MarkdownText(before))
             }
@@ -82,7 +115,7 @@ internal fun splitMarkdownMediaSegments(content: String): List<ChatMarkdownSegme
         cursor = match.range.last + 1
     }
     if (cursor < content.length) {
-        val after = content.substring(cursor)
+        val after = stripGeneratedMediaUrls(content.substring(cursor), extractedUrls)
         if (after.isNotBlank()) {
             segments.add(ChatMarkdownSegment.MarkdownText(after))
         }

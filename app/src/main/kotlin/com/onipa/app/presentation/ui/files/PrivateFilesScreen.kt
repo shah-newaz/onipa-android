@@ -3,6 +3,7 @@ package com.onipa.app.presentation.ui.files
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
@@ -141,26 +143,45 @@ fun PrivateFilesScreen(
 ) {
     val files by viewModel.files.collectAsStateWithLifecycle()
     var isGridView by remember { mutableStateOf(false) }
+    var selectedFolder by remember { mutableStateOf<String?>(null) }
     var fileToDelete by remember { mutableStateOf<PrivateFileEntry?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
 
+    BackHandler(enabled = selectedFolder != null) {
+        selectedFolder = null
+    }
+
+    val currentFolderFiles = remember(files, selectedFolder) {
+        selectedFolder?.let { folder ->
+            files.filter { it.folder.ifBlank { PrivateFileEntry.DOWNLOADED_FOLDER } == folder }
+        }.orEmpty()
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("File Manager") },
+                title = { Text(selectedFolder ?: "File Manager") },
                 navigationIcon = {
-                    IconButton(onClick = onBackAction) {
+                    IconButton(onClick = {
+                        if (selectedFolder != null) {
+                            selectedFolder = null
+                        } else {
+                            onBackAction()
+                        }
+                    }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { isGridView = !isGridView }) {
-                        Icon(
-                            if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
-                            contentDescription = if (isGridView) "List view" else "Grid view"
-                        )
+                    if (selectedFolder != null) {
+                        IconButton(onClick = { isGridView = !isGridView }) {
+                            Icon(
+                                if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
+                                contentDescription = if (isGridView) "List view" else "Grid view"
+                            )
+                        }
                     }
                     if (files.isNotEmpty()) {
                         IconButton(onClick = { confirmDeleteAll = true }) {
@@ -171,16 +192,26 @@ fun PrivateFilesScreen(
             )
         }
     ) { innerPadding ->
-        PrivateFilesContent(
-            files = files,
-            isGridView = isGridView,
-            viewModel = viewModel,
-            onFileClick = null,
-            onDeleteClick = { fileToDelete = it },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        )
+        if (selectedFolder == null) {
+            PrivateFoldersView(
+                files = files,
+                onFolderClick = { selectedFolder = it },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else {
+            PrivateFilesContent(
+                files = currentFolderFiles,
+                isGridView = isGridView,
+                viewModel = viewModel,
+                onFileClick = null,
+                onDeleteClick = { fileToDelete = it },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
     }
 
     fileToDelete?.let { entry ->
@@ -198,9 +229,10 @@ fun PrivateFilesScreen(
     if (confirmDeleteAll) {
         DeletePermanentDialog(
             title = "Delete all files permanently?",
-            message = "All encrypted private downloads will be permanently deleted. There is no trash.",
+            message = "All encrypted private files will be permanently deleted. There is no trash.",
             onConfirm = {
                 viewModel.deleteAll()
+                selectedFolder = null
                 confirmDeleteAll = false
             },
             onDismiss = { confirmDeleteAll = false }
@@ -218,9 +250,16 @@ fun PrivateFilesPickerSheetContent(
     val files by viewModel.files.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var isGridView by remember { mutableStateOf(false) }
+    var selectedFolder by remember { mutableStateOf<String?>(null) }
     var fileToDelete by remember { mutableStateOf<PrivateFileEntry?>(null) }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
+
+    val currentFolderFiles = remember(files, selectedFolder) {
+        selectedFolder?.let { folder ->
+            files.filter { it.folder.ifBlank { PrivateFileEntry.DOWNLOADED_FOLDER } == folder }
+        }.orEmpty()
+    }
 
     Column(
         modifier = Modifier
@@ -233,13 +272,22 @@ fun PrivateFilesPickerSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Onipa Private Files", style = MaterialTheme.typography.titleLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { isGridView = !isGridView }) {
-                    Icon(
-                        if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
-                        contentDescription = if (isGridView) "List view" else "Grid view"
-                    )
+                if (selectedFolder != null) {
+                    IconButton(onClick = { selectedFolder = null }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to folders")
+                    }
+                }
+                Text(selectedFolder ?: "Onipa Private Files", style = MaterialTheme.typography.titleLarge)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedFolder != null) {
+                    IconButton(onClick = { isGridView = !isGridView }) {
+                        Icon(
+                            if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
+                            contentDescription = if (isGridView) "List view" else "Grid view"
+                        )
+                    }
                 }
                 TextButton(onClick = {
                     onDismiss()
@@ -250,24 +298,34 @@ fun PrivateFilesPickerSheetContent(
             }
         }
         Spacer(Modifier.height(4.dp))
-        PrivateFilesContent(
-            files = files,
-            isGridView = isGridView,
-            viewModel = viewModel,
-            onFileClick = { entry ->
-                scope.launch {
-                    val tempFile = viewModel.exportTempForAttach(entry)
-                    if (tempFile != null) {
-                        onPickFilePath(tempFile.absolutePath)
-                        onDismiss()
+        if (selectedFolder == null) {
+            PrivateFoldersView(
+                files = files,
+                onFolderClick = { selectedFolder = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+            )
+        } else {
+            PrivateFilesContent(
+                files = currentFolderFiles,
+                isGridView = isGridView,
+                viewModel = viewModel,
+                onFileClick = { entry ->
+                    scope.launch {
+                        val tempFile = viewModel.exportTempForAttach(entry)
+                        if (tempFile != null) {
+                            onPickFilePath(tempFile.absolutePath)
+                            onDismiss()
+                        }
                     }
-                }
-            },
-            onDeleteClick = { fileToDelete = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-        )
+                },
+                onDeleteClick = { fileToDelete = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+            )
+        }
     }
 
     fileToDelete?.let { entry ->
@@ -280,6 +338,44 @@ fun PrivateFilesPickerSheetContent(
             },
             onDismiss = { fileToDelete = null }
         )
+    }
+}
+
+@Composable
+private fun PrivateFoldersView(
+    files: List<PrivateFileEntry>,
+    onFolderClick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val downloadedCount = remember(files) {
+        files.count { it.folder.ifBlank { PrivateFileEntry.DOWNLOADED_FOLDER } == PrivateFileEntry.DOWNLOADED_FOLDER }
+    }
+    val outputCount = remember(files) {
+        files.count { it.folder == PrivateFileEntry.OUTPUT_FOLDER }
+    }
+    val folders = listOf(
+        Triple(PrivateFileEntry.DOWNLOADED_FOLDER, "Browser & manual downloads", downloadedCount),
+        Triple(PrivateFileEntry.OUTPUT_FOLDER, "Images, videos & files from models", outputCount)
+    )
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(vertical = 8.dp)
+    ) {
+        items(folders, key = { it.first }) { (name, subtitle, count) ->
+            ListItem(
+                headlineContent = { Text(name) },
+                supportingContent = { Text("$subtitle · $count ${if (count == 1) "file" else "files"}") },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
+                modifier = Modifier.clickable { onFolderClick(name) }
+            )
+        }
     }
 }
 

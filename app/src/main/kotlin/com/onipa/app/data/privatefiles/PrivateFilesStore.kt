@@ -52,6 +52,7 @@ data class PrivateFileEntry(
         get() = if (folder.isBlank()) fileName else "$folder/$fileName"
 
     companion object {
+        const val DOWNLOADED_FOLDER = "downloaded"
         const val OUTPUT_FOLDER = "output"
         private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic")
         private val VIDEO_EXTENSIONS = listOf(".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v")
@@ -122,7 +123,12 @@ class PrivateFilesStore @Inject constructor(
                     }
                     out.toByteArray()
                 }
-                saveEncryptedInternal(rawName, resolvedMime, bytes)
+                saveEncryptedInternal(
+                    fileName = rawName,
+                    mimeType = resolvedMime,
+                    bytes = bytes,
+                    folder = PrivateFileEntry.DOWNLOADED_FOLDER
+                )
             } finally {
                 connection.disconnect()
             }
@@ -336,6 +342,9 @@ class PrivateFilesStore @Inject constructor(
             val plaintext = decrypt(indexFile.readBytes())
             json.decodeFromString<List<PrivateFileEntry>>(plaintext.decodeToString())
                 .filter { File(storageDir, "${it.id}.enc").isFile }
+                .map { entry ->
+                    if (entry.folder.isBlank()) entry.copy(folder = PrivateFileEntry.DOWNLOADED_FOLDER) else entry
+                }
         }.getOrDefault(emptyList())
     }
 
