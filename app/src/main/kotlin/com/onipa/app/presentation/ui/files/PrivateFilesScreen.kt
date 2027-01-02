@@ -2,6 +2,7 @@ package com.onipa.app.presentation.ui.files
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -104,17 +105,29 @@ class PrivateFilesViewModel @Inject constructor(
     }
 
     suspend fun loadThumbnail(entry: PrivateFileEntry): Bitmap? = withContext(Dispatchers.IO) {
-        if (!entry.isImage) return@withContext null
-        val bytes = store.decryptToBytes(entry.id) ?: return@withContext null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val maxDim = 256
-        var sample = 1
-        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-            sample *= 2
+        if (entry.isImage) {
+            val bytes = store.decryptToBytes(entry.id) ?: return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = 256
+            var sample = 1
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (entry.isVideo) {
+            val temp = store.decryptToTempFile(entry) ?: return@withContext null
+            val retriever = MediaMetadataRetriever()
+            return@withContext runCatching {
+                retriever.setDataSource(temp.absolutePath)
+                retriever.getFrameAtTime(0)
+            }.getOrNull().also {
+                runCatching { retriever.release() }
+            }
+        }
+        null
     }
 
     suspend fun exportTempForAttach(entry: PrivateFileEntry): File? = store.decryptToTempFile(entry)
@@ -405,7 +418,7 @@ private fun FilePreviewBox(
     var thumbnail by remember(entry.id) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(entry.id) {
-        if (entry.isImage) {
+        if (entry.isImage || entry.isVideo) {
             thumbnail = viewModel.loadThumbnail(entry)
         }
     }

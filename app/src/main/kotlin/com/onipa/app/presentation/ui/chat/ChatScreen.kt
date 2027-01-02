@@ -751,6 +751,7 @@ private fun ChatMessagePair(
                     isLoading = isActiveMessage && isCurrentPlatformLoading,
                     isError = isError,
                     text = assistantContent,
+                    linkedUserText = message.content,
                     thoughts = assistantThoughts,
                     timeline = assistantTimeline,
                     attachments = selectedAssistantMessage?.attachments.orEmpty().map { it.filePathForDisplay },

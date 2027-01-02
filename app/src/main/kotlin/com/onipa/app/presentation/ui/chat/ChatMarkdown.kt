@@ -80,7 +80,39 @@ fun ChatMarkdown(
     shouldFold: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    if (!fitsDirectTextField(content)) {
+    val segments = remember(content) { splitMarkdownMediaSegments(content) }
+    if (segments.size > 1 || segments.any { it is ChatMarkdownSegment.Media }) {
+        Column(modifier = modifier) {
+            segments.forEachIndexed { index, segment ->
+                when (segment) {
+                    is ChatMarkdownSegment.MarkdownText -> {
+                        if (!fitsDirectTextField(segment.text)) {
+                            LargeMessageText(
+                                text = segment.text,
+                                isStreaming = isStreaming,
+                                shouldFold = shouldFold,
+                                contentIdentity = "$contentIdentity:$index"
+                            )
+                        } else {
+                            ShortChatMarkdown(
+                                content = segment.text,
+                                contentIdentity = "$contentIdentity:$index",
+                                isStreaming = isStreaming,
+                                modifier = Modifier
+                            )
+                        }
+                    }
+
+                    is ChatMarkdownSegment.Media -> {
+                        PrivateMediaPreview(
+                            url = segment.url,
+                            alt = segment.alt
+                        )
+                    }
+                }
+            }
+        }
+    } else if (!fitsDirectTextField(content)) {
         LargeMessageText(
             text = content,
             isStreaming = isStreaming,

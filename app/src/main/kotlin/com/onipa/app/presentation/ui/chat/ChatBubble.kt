@@ -36,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -140,12 +141,49 @@ fun UserChatBubble(
 }
 
 @Composable
+private fun MessageMetadataFooter(
+    provider: String,
+    model: String,
+    inputText: String,
+    outputText: String,
+    startedAt: Long,
+    completedAt: Long?
+) {
+    val inputTokens = if (inputText.isEmpty()) 0 else (inputText.length + 3) / 4
+    val outputTokens = if (outputText.isEmpty()) 0 else (outputText.length + 3) / 4
+    val totalTokens = inputTokens + outputTokens
+    val durationSec = completedAt?.let { (it - startedAt).coerceAtLeast(0L) }
+    val parts = buildList {
+        if (provider.isNotBlank()) add("Provider: $provider")
+        if (model.isNotBlank()) add("model: $model")
+        add("tokens: ~$totalTokens ($inputTokens in / $outputTokens out)")
+        if (durationSec != null && durationSec > 0L) add("time: ${durationSec}s")
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        Text(
+            text = parts.joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 fun OpponentChatBubble(
     modifier: Modifier = Modifier,
     canRetry: Boolean,
     isLoading: Boolean,
     isError: Boolean = false,
     text: String,
+    linkedUserText: String = "",
     thoughts: String = "",
     timeline: List<AssistantTimelineItem> = emptyList(),
     attachments: List<String> = emptyList(),
@@ -283,6 +321,19 @@ fun OpponentChatBubble(
         }
 
         if (!isLoading) {
+            if (hasContent) {
+                val hasRouterFooter = text.contains("\n---\nProvider:") || text.trimStart().startsWith("---\nProvider:")
+                if (!hasRouterFooter && agentRun != null) {
+                    MessageMetadataFooter(
+                        provider = agentRun.providerSnapshot,
+                        model = agentRun.modelSnapshot,
+                        inputText = linkedUserText,
+                        outputText = text,
+                        startedAt = agentRun.startedAt ?: agentRun.createdAt,
+                        completedAt = agentRun.completedAt
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.padding(start = 16.dp)
             ) {

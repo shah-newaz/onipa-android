@@ -2,6 +2,7 @@ package com.onipa.app.presentation.ui.chat
 
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -262,6 +263,7 @@ internal fun GeneratedImageViewer(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        BackHandler(onBack = onDismiss)
         val view = LocalView.current
         LaunchedEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
@@ -297,6 +299,47 @@ internal fun GeneratedImageViewer(
             ) {
                 OverlayButton(Icons.Rounded.Close, stringResource(R.string.close), onClick = onDismiss)
                 DownloadButton(file.name)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FullScreenBitmapViewer(
+    bitmap: Bitmap,
+    contentDescription: String = stringResource(R.string.generated_image),
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        BackHandler(onBack = onDismiss)
+        val view = LocalView.current
+        LaunchedEffect(view) {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            ZoomableImage(bitmap)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                OverlayButton(Icons.Rounded.Close, stringResource(R.string.close), onClick = onDismiss)
             }
         }
     }

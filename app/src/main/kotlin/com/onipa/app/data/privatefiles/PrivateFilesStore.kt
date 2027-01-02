@@ -36,14 +36,25 @@ data class PrivateFileEntry(
     val fileName: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val folder: String = "",
+    val sourceUrl: String? = null
 ) {
     val isImage: Boolean
         get() = mimeType.startsWith("image/", ignoreCase = true) ||
             IMAGE_EXTENSIONS.any { fileName.lowercase().endsWith(it) }
 
+    val isVideo: Boolean
+        get() = mimeType.startsWith("video/", ignoreCase = true) ||
+            VIDEO_EXTENSIONS.any { fileName.lowercase().endsWith(it) }
+
+    val displayPath: String
+        get() = if (folder.isBlank()) fileName else "$folder/$fileName"
+
     companion object {
+        const val OUTPUT_FOLDER = "output"
         private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic")
+        private val VIDEO_EXTENSIONS = listOf(".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v")
     }
 }
 
@@ -118,31 +129,105 @@ class PrivateFilesStore @Inject constructor(
         }
     }
 
+    suspend fun findBySourceUrl(url: String): PrivateFileEntry? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            loadIndexLocked().firstOrNull { it.sourceUrl == url }
+        }
+    }
+
+    suspend fun saveOutputFromUrl(
+        url: String,
+        mimeTypeHint: String? = null
+    ): Result<PrivateFileEntry> = withContext(Dispatchers.IO) {
+        runCatching {
+            mutex.withLock {
+                loadIndexLocked().firstOrNull { it.sourceUrl == url }
+            }?.let { return@runCatching it }
+
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 20_000
+                readTimeout = 60_000
+            }
+            try {
+                connection.connect()
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    error("Download failed (HTTP $code)")
+                }
+                val serverMime = connection.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() }
+                val hintMime = mimeTypeHint?.substringBefore(';')?.trim()?.takeIf { it.isNotBlank() && !it.contains('*') }
+                val resolvedMime = serverMime?.takeIf { !it.equals("application/octet-stream", ignoreCase = true) }
+                    ?: hintMime
+                    ?: serverMime
+                    ?: "application/octet-stream"
+                val disposition = connection.getHeaderField("Content-Disposition")
+                val rawName = resolveFileName(url, disposition, resolvedMime)
+                val bytes = ByteArrayOutputStream().use { out ->
+                    connection.inputStream.use { input ->
+                        input.copyTo(out)
+                    }
+                    out.toByteArray()
+                }
+                saveEncryptedInternal(
+                    fileName = rawName,
+                    mimeType = resolvedMime,
+                    bytes = bytes,
+                    folder = PrivateFileEntry.OUTPUT_FOLDER,
+                    sourceUrl = url
+                )
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    suspend fun saveOutputBytes(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        sourceUrl: String? = null
+    ): PrivateFileEntry = withContext(Dispatchers.IO) {
+        saveEncryptedInternal(
+            fileName = fileName,
+            mimeType = mimeType,
+            bytes = bytes,
+            folder = PrivateFileEntry.OUTPUT_FOLDER,
+            sourceUrl = sourceUrl
+        )
+    }
+
     suspend fun saveEncrypted(
         fileName: String,
         mimeType: String,
-        bytes: ByteArray
+        bytes: ByteArray,
+        folder: String = "",
+        sourceUrl: String? = null
     ): PrivateFileEntry = withContext(Dispatchers.IO) {
-        saveEncryptedInternal(fileName, mimeType, bytes)
+        saveEncryptedInternal(fileName, mimeType, bytes, folder, sourceUrl)
     }
 
     private suspend fun saveEncryptedInternal(
         fileName: String,
         mimeType: String,
-        bytes: ByteArray
+        bytes: ByteArray,
+        folder: String = "",
+        sourceUrl: String? = null
     ): PrivateFileEntry {
         val id = UUID.randomUUID().toString()
         val encrypted = encrypt(bytes)
         File(storageDir, "$id.enc").writeBytes(encrypted)
         val entry = mutex.withLock {
             val existing = loadIndexLocked()
-            val uniqueName = makeUniqueFileName(fileName, existing.map { it.fileName })
+            val uniqueName = makeUniqueFileName(fileName, existing.filter { it.folder == folder }.map { it.fileName })
             val newEntry = PrivateFileEntry(
                 id = id,
                 fileName = uniqueName,
                 mimeType = mimeType,
                 sizeBytes = bytes.size.toLong(),
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                folder = folder,
+                sourceUrl = sourceUrl
             )
             val updated = listOf(newEntry) + existing
             saveIndexLocked(updated)
