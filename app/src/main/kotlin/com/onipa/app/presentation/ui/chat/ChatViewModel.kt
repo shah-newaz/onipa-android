@@ -188,6 +188,9 @@ class ChatViewModel @Inject constructor(
     private val _attachmentNotice = MutableStateFlow<String?>(null)
     val attachmentNotice = _attachmentNotice.asStateFlow()
 
+    private val _emptyChatPlatformSwitchNotice = MutableStateFlow<String?>(null)
+    val emptyChatPlatformSwitchNotice = _emptyChatPlatformSwitchNotice.asStateFlow()
+
     private val _runNoticesById = MutableStateFlow<Map<String, List<ChatRunNotice>>>(emptyMap())
     val runNoticesById = _runNoticesById.asStateFlow()
 
@@ -230,6 +233,7 @@ class ChatViewModel @Inject constructor(
     private var activeSend: OptimisticSend? = null
     private var platformRefreshRevision = 0
     private var appliedPlatformRefreshRevision = -1
+    private var chatPlatformsSwitchedByUser = false
 
     private enum class SendStage {
         PREPARING,
@@ -487,6 +491,14 @@ class ChatViewModel @Inject constructor(
             }
         }
 
+        val platformNames = cleaned.joinToString(", ") { uid ->
+            _platformsInApp.value.find { it.uid == uid }?.name?.takeIf { it.isNotBlank() } ?: uid
+        }
+        val noticeText = runCatching {
+            context.getString(R.string.chat_platform_switched_notice, platformNames)
+        }.getOrDefault("Switched platform to $platformNames")
+
+        chatPlatformsSwitchedByUser = true
         _enabledPlatformsInChat.value = cleaned
         savedStateHandle["enabledPlatforms"] = cleaned.joinToString(",")
         _chatPlatformModels.value = currentModels
@@ -494,14 +506,36 @@ class ChatViewModel @Inject constructor(
         val updatedRoom = _chatRoom.value.copy(enabledPlatform = cleaned)
         _chatRoom.value = updatedRoom
         _groupedMessages.update { grouped ->
+            val normalizedRows = grouped.assistantMessages.map { row ->
+                normalizeAssistantRow(row, cleaned, updatedRoom.id)
+            }.toMutableList()
+            if (normalizedRows.isNotEmpty()) {
+                val lastIndex = normalizedRows.lastIndex
+                val linkedUserId = grouped.userMessages.getOrNull(lastIndex)?.id ?: 0
+                val noticeMessage = MessageV2(
+                    chatId = updatedRoom.id,
+                    content = noticeText,
+                    linkedMessageId = linkedUserId,
+                    platformType = PLATFORM_SWITCH_NOTICE_TYPE,
+                    createdAt = currentTimeStamp
+                )
+                normalizedRows[lastIndex] = normalizedRows[lastIndex] + noticeMessage
+                _emptyChatPlatformSwitchNotice.value = null
+            } else {
+                _emptyChatPlatformSwitchNotice.value = noticeText
+            }
             GroupedMessages(
                 userMessages = grouped.userMessages,
-                assistantMessages = grouped.assistantMessages.map { row ->
-                    normalizeAssistantRow(row, cleaned, updatedRoom.id)
-                }
+                assistantMessages = normalizedRows
             )
         }
-        _indexStates.update { states -> states.map { index -> if (index in cleaned.indices) index else 0 } }
+        _indexStates.update { states ->
+            resolveIndexStatesAfterPlatformSwitch(
+                currentStates = states,
+                assistantRows = _groupedMessages.value.assistantMessages,
+                activePlatformCount = cleaned.size
+            )
+        }
         refreshLocalNetworkRequirement()
 
         if (updatedRoom.id > 0) {
@@ -509,6 +543,7 @@ class ChatViewModel @Inject constructor(
                 chatRepository.updateChatPlatforms(updatedRoom, cleaned)
                 chatRepository.saveChatPlatformModels(updatedRoom.id, currentModels.filterKeys { it in cleaned })
             }
+            persistCurrentChatSnapshot()
         }
     }
 
@@ -602,10 +637,12 @@ class ChatViewModel @Inject constructor(
 
     fun updateChatPlatformIndex(assistantIndex: Int, platformIndex: Int) {
         // Change the message shown in the screen to another platform
-        if (assistantIndex >= _indexStates.value.size || assistantIndex < 0) return
-        if (platformIndex >= enabledPlatformsInChat.size || platformIndex < 0) return
+        val rowSize = _groupedMessages.value.assistantMessages.getOrNull(assistantIndex)?.size
+            ?: enabledPlatformsInChat.size
+        if (platformIndex >= maxOf(enabledPlatformsInChat.size, rowSize) || platformIndex < 0) return
 
         _indexStates.update {
+            if (assistantIndex !in it.indices) return@update it
             val updatedIndex = it.toMutableList()
             updatedIndex[assistantIndex] = platformIndex
             updatedIndex
@@ -882,6 +919,13 @@ class ChatViewModel @Inject constructor(
                 appendLine()
 
                 _groupedMessages.value.assistantMessages[i].forEach { assistantMessage ->
+                    if (assistantMessage.platformType == PLATFORM_SWITCH_NOTICE_TYPE) {
+                        assistantMessage.effectiveContent().takeIf(String::isNotBlank)?.let { notice ->
+                            appendLine("> $notice")
+                            appendLine()
+                        }
+                        return@forEach
+                    }
                     val hasExportableContent = assistantMessage.effectiveContent().isNotBlank() ||
                         assistantMessage.effectiveThoughts().isNotBlank() ||
                         assistantMessage.effectiveTimeline().isNotEmpty() ||
@@ -1527,12 +1571,48 @@ class ChatViewModel @Inject constructor(
 
     private fun fetchChatRoom() {
         viewModelScope.launch {
-            _chatRoom.update {
-                if (chatRoomId == 0) {
-                    ChatRoomV2(id = 0, title = "Untitled Chat", enabledPlatform = enabledPlatformsInChat)
-                } else {
-                    chatRepository.fetchChatListV2().first { it.id == chatRoomId }
+            if (chatRoomId == 0) {
+                if (_chatRoom.value.id < 0) {
+                    _chatRoom.update {
+                        ChatRoomV2(id = 0, title = "Untitled Chat", enabledPlatform = enabledPlatformsInChat)
+                    }
                 }
+                return@launch
+            }
+            val fetched = chatRepository.fetchChatListV2().first { it.id == chatRoomId }
+            if (chatPlatformsSwitchedByUser) {
+                val selected = _enabledPlatformsInChat.value
+                val mergedRoom = fetched.copy(enabledPlatform = selected)
+                _chatRoom.value = mergedRoom
+                chatRepository.updateChatPlatforms(mergedRoom, selected)
+                chatRepository.saveChatPlatformModels(
+                    mergedRoom.id,
+                    _chatPlatformModels.value.filterKeys { it in selected }
+                )
+            } else {
+                val dbPlatforms = fetched.enabledPlatform.distinct().filter { it.isNotBlank() }
+                if (dbPlatforms.isNotEmpty() && dbPlatforms != _enabledPlatformsInChat.value) {
+                    _enabledPlatformsInChat.value = dbPlatforms
+                    savedStateHandle["enabledPlatforms"] = dbPlatforms.joinToString(",")
+                    _loadingStates.value = List(dbPlatforms.size) { LoadingState.Idle }
+                    _groupedMessages.update { grouped ->
+                        GroupedMessages(
+                            userMessages = grouped.userMessages,
+                            assistantMessages = grouped.assistantMessages.map { row ->
+                                normalizeAssistantRow(row, dbPlatforms, fetched.id)
+                            }
+                        )
+                    }
+                    _indexStates.update { states ->
+                        resolveIndexStatesAfterPlatformSwitch(
+                            currentStates = states,
+                            assistantRows = _groupedMessages.value.assistantMessages,
+                            activePlatformCount = dbPlatforms.size
+                        )
+                    }
+                    refreshLocalNetworkRequirement()
+                }
+                _chatRoom.value = fetched
             }
         }
     }
@@ -1620,7 +1700,11 @@ class ChatViewModel @Inject constructor(
                     }
                     _groupedMessages.update { groupedMessages }
                     _indexStates.update { current ->
-                        List(groupedMessages.assistantMessages.size) { index -> current.getOrElse(index) { 0 } }
+                        resolveIndexStatesAfterPlatformSwitch(
+                            currentStates = current,
+                            assistantRows = groupedMessages.assistantMessages,
+                            activePlatformCount = enabledPlatformsInChat.size
+                        )
                     }
                     send?.let(::clearSettledSend)
                     syncLoadingStates(_agentRunsById.value.values.toList())
@@ -2202,3 +2286,33 @@ internal fun clearAssistantSlot(
 ) {
     createEmptyAssistantMessage(chatId = chatId, platformUid = platformUid)
 }
+
+internal const val PLATFORM_SWITCH_NOTICE_TYPE = "__system_platform_switch__"
+
+internal fun resolveIndexStatesAfterPlatformSwitch(
+    currentStates: List<Int>,
+    assistantRows: List<List<MessageV2>>,
+    activePlatformCount: Int
+): List<Int> = List(assistantRows.size) { turnIndex ->
+    val row = assistantRows[turnIndex]
+    val currentIndex = currentStates.getOrElse(turnIndex) { 0 }
+    val currentMessage = row.getOrNull(currentIndex)
+    if (currentMessage != null && currentMessage.hasRenderableAssistantData()) {
+        currentIndex
+    } else {
+        val firstWithContent = row.indexOfFirst { it.hasRenderableAssistantData() }
+        when {
+            firstWithContent >= 0 -> firstWithContent
+            currentIndex in 0 until activePlatformCount -> currentIndex
+            else -> 0
+        }
+    }
+}
+
+private fun MessageV2.hasRenderableAssistantData(): Boolean = platformType != PLATFORM_SWITCH_NOTICE_TYPE &&
+    (
+        effectiveContent().isNotBlank() ||
+            effectiveThoughts().isNotBlank() ||
+            effectiveTimeline().isNotEmpty() ||
+            currentRunId != null
+        )

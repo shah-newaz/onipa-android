@@ -162,12 +162,15 @@ fun ChatScreen(
     val isSelectTextSheetOpen by chatViewModel.isSelectTextSheetOpen.collectAsStateWithLifecycle()
     val selectedAttachments by chatViewModel.selectedAttachments.collectAsStateWithLifecycle()
     val attachmentNotice by chatViewModel.attachmentNotice.collectAsStateWithLifecycle()
+    val emptyChatPlatformSwitchNotice by chatViewModel.emptyChatPlatformSwitchNotice.collectAsStateWithLifecycle()
     val needsLocalNetworkAccess by chatViewModel.needsLocalNetworkAccess.collectAsStateWithLifecycle()
     val appEnabledPlatforms by chatViewModel.enabledPlatformsInApp.collectAsStateWithLifecycle()
     val appAllPlatforms by chatViewModel.platformsInApp.collectAsStateWithLifecycle()
     val chatPlatformModels by chatViewModel.chatPlatformModels.collectAsStateWithLifecycle()
     val downloadedLocalModels by chatViewModel.downloadedLocalModels.collectAsStateWithLifecycle()
-    val enabledPlatformLookup = remember(appEnabledPlatforms) { appEnabledPlatforms.associateBy { it.uid } }
+    val enabledPlatformLookup = remember(appEnabledPlatforms, appAllPlatforms) {
+        appAllPlatforms.associateBy { it.uid } + appEnabledPlatforms.associateBy { it.uid }
+    }
     val canUseChat = (enabledPlatformsInChat.toSet() - appEnabledPlatforms.map { it.uid }.toSet()).isEmpty()
     val isIdle = loadingStates.all { it == ChatViewModel.LoadingState.Idle } && !isContextBusy
     val context = LocalContext.current
@@ -351,6 +354,11 @@ fun ChatScreen(
                             onShowPreviousRevision = chatViewModel::showPreviousAssistantRevision,
                             onShowNextRevision = chatViewModel::showNextAssistantRevision
                         )
+                    }
+                    if (groupedMessages.userMessages.isEmpty() && !emptyChatPlatformSwitchNotice.isNullOrBlank()) {
+                        item(key = "empty-chat-platform-switch-notice") {
+                            PlatformSwitchNoticeRow(text = emptyChatPlatformSwitchNotice.orEmpty())
+                        }
                     }
                     if (groupedMessages.userMessages.isNotEmpty()) {
                         item(key = "chat-bottom-anchor") {
@@ -605,7 +613,37 @@ private fun ChatMessagePair(
     onShowPreviousRevision: (Int, Int) -> Unit,
     onShowNextRevision: (Int, Int) -> Unit
 ) {
-    val selectedAssistantMessage = assistantMessages.getOrNull(platformIndexState)
+    val isAnyPlatformLoading = shouldShowReplyLoadingIndicator(
+        isActiveMessage = isActiveMessage,
+        loadingStates = loadingStates
+    )
+    val switchNotices = assistantMessages
+        .filter { it.platformType == PLATFORM_SWITCH_NOTICE_TYPE && it.effectiveContent().isNotBlank() }
+        .map { it.effectiveContent() }
+    val visibleSlots = assistantMessages.indices.filter { slotIndex ->
+        val candidate = assistantMessages[slotIndex]
+        if (candidate.platformType == PLATFORM_SWITCH_NOTICE_TYPE) return@filter false
+        val candidateRunId = candidate.effectiveRunId()
+        val candidateHasContent = hasAssistantMessageContent(
+            message = candidate,
+            agentRun = candidateRunId?.let(agentRunsById::get),
+            runNotices = candidateRunId?.let(runNoticesById::get).orEmpty(),
+            toolEvents = candidateRunId?.let(toolEventsByRun::get).orEmpty()
+        )
+        val candidateIsLoading = isActiveMessage &&
+            loadingStates.getOrElse(slotIndex) { ChatViewModel.LoadingState.Idle } == ChatViewModel.LoadingState.Loading
+        candidateHasContent || candidateIsLoading
+    }.ifEmpty {
+        enabledPlatformsInChat.indices.filter {
+            it in assistantMessages.indices && assistantMessages[it].platformType != PLATFORM_SWITCH_NOTICE_TYPE
+        }
+    }
+    val effectivePlatformIndex = if (platformIndexState in visibleSlots) {
+        platformIndexState
+    } else {
+        visibleSlots.firstOrNull() ?: platformIndexState
+    }
+    val selectedAssistantMessage = assistantMessages.getOrNull(effectivePlatformIndex)
     val assistantContent = selectedAssistantMessage?.effectiveContent() ?: ""
     val assistantThoughts = selectedAssistantMessage?.effectiveThoughts() ?: ""
     val assistantTimeline = selectedAssistantMessage?.effectiveTimeline().orEmpty()
@@ -620,20 +658,18 @@ private fun ChatMessagePair(
         assistantMessage.revisions.isNotEmpty() &&
             assistantMessage.activeRevisionIndex != ACTIVE_REVISION_LATEST
     } ?: false
-    val selectedPlatformUid = enabledPlatformsInChat.getOrElse(platformIndexState) { "" }
+    val selectedPlatformUid = selectedAssistantMessage?.platformType
+        ?: enabledPlatformsInChat.getOrElse(effectivePlatformIndex) { "" }
     val isCurrentPlatformLoading =
-        loadingStates.getOrElse(platformIndexState) { ChatViewModel.LoadingState.Idle } == ChatViewModel.LoadingState.Loading
-    val isAnyPlatformLoading = shouldShowReplyLoadingIndicator(
-        isActiveMessage = isActiveMessage,
-        loadingStates = loadingStates
-    )
+        loadingStates.getOrElse(effectivePlatformIndex) { ChatViewModel.LoadingState.Idle } == ChatViewModel.LoadingState.Loading
     val hasSelectedAssistantContent = hasAssistantMessageContent(
         message = selectedAssistantMessage,
         agentRun = agentRun,
         runNotices = selectedRunId?.let(runNoticesById::get).orEmpty(),
         toolEvents = toolEvents
     )
-    val hasAnyAssistantContent = assistantMessages.any { candidate ->
+    val hasAnyAssistantContent = visibleSlots.any { slotIndex ->
+        val candidate = assistantMessages[slotIndex]
         val candidateRunId = candidate.effectiveRunId()
         hasAssistantMessageContent(
             message = candidate,
@@ -642,10 +678,12 @@ private fun ChatMessagePair(
             toolEvents = candidateRunId?.let(toolEventsByRun::get).orEmpty()
         )
     }
+    val showPlatformTabs = visibleSlots.size > 1 ||
+        (visibleSlots.size == 1 && selectedPlatformUid.isNotBlank() && selectedPlatformUid !in enabledPlatformsInChat)
     val showAssistantSection = isAnyPlatformLoading || hasAnyAssistantContent
     val canEdit = canUseChat && isIdle
     val canDelete = isIdle
-    val canRetry = canUseChat && isActiveMessage && !isCurrentPlatformLoading
+    val canRetry = canUseChat && isActiveMessage && !isCurrentPlatformLoading && effectivePlatformIndex in enabledPlatformsInChat.indices
     val isError = agentRun?.status == AgentRunStatus.FAILED && isAssistantErrorMessage(assistantContent)
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -681,18 +719,19 @@ private fun ChatMessagePair(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OnipaIcon(loading = isAnyPlatformLoading)
-                    if (enabledPlatformsInChat.size > 1) {
+                    if (showPlatformTabs) {
                         Row(
                             modifier = Modifier
                                 .padding(horizontal = 16.dp)
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
                         ) {
-                            enabledPlatformsInChat.forEachIndexed { platformIndex, uid ->
+                            visibleSlots.forEach { slotIndex ->
+                                val uid = assistantMessages[slotIndex].platformType.orEmpty()
                                 PlatformButton(
                                     name = enabledPlatformLookup[uid]?.name ?: stringResource(R.string.unknown),
-                                    selected = platformIndexState == platformIndex,
-                                    onPlatformClick = { onPlatformClick(messageIndex, platformIndex) }
+                                    selected = effectivePlatformIndex == slotIndex,
+                                    onPlatformClick = { onPlatformClick(messageIndex, slotIndex) }
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
@@ -745,13 +784,39 @@ private fun ChatMessagePair(
                     onCopyClick = { onCopyText(assistantContent) },
                     onSelectClick = { onSelectText(assistantContent) },
                     onViewFull = onSelectText,
-                    onRetryClick = { onRetry(messageIndex, platformIndexState) },
-                    onEditClick = { onEditAssistant(messageIndex, platformIndexState) },
-                    onDeleteClick = { onDeleteAssistant(messageIndex, platformIndexState) },
-                    onShowPreviousRevision = { onShowPreviousRevision(messageIndex, platformIndexState) },
-                    onShowNextRevision = { onShowNextRevision(messageIndex, platformIndexState) }
+                    onRetryClick = { onRetry(messageIndex, effectivePlatformIndex) },
+                    onEditClick = { onEditAssistant(messageIndex, effectivePlatformIndex) },
+                    onDeleteClick = { onDeleteAssistant(messageIndex, effectivePlatformIndex) },
+                    onShowPreviousRevision = { onShowPreviousRevision(messageIndex, effectivePlatformIndex) },
+                    onShowNextRevision = { onShowNextRevision(messageIndex, effectivePlatformIndex) }
                 )
             }
+        }
+
+        switchNotices.forEach { notice ->
+            PlatformSwitchNoticeRow(text = notice)
+        }
+    }
+}
+
+@Composable
+private fun PlatformSwitchNoticeRow(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
         }
     }
 }

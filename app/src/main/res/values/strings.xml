@@ -648,6 +648,7 @@
     <string name="chat_context_title">Conversation context</string>
     <string name="chat_platform">Platform</string>
     <string name="chat_platform_picker_description">Choose which platform(s) answer the next messages in this chat.</string>
+    <string name="chat_platform_switched_notice">Switched platform to %1$s</string>
     <string name="chat_context_window">Context window (tokens)</string>
     <string name="chat_context_window_unknown">Enter this model’s total context capacity. It could not be detected automatically.</string>
     <string name="chat_context_window_invalid">Enter a positive whole number.</string>

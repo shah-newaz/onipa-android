@@ -1,5 +1,6 @@
 package com.onipa.app.presentation.ui.chat
 
+import com.onipa.app.data.database.entity.MessageV2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,5 +62,47 @@ class ChatEnhancementsTest {
             listOf("!system-status", "Explain !system-status"),
             filterPromptHistorySuggestions("!sys", entries)
         )
+    }
+
+    @Test
+    fun resolveIndexStatesAfterPlatformSwitch_pointsToNonEmptyOverflowReply() {
+        val oldReply = MessageV2(chatId = 1, content = "Hello from A", platformType = "A")
+        val normalized = normalizeAssistantRow(listOf(oldReply), listOf("B"), chatId = 1)
+        assertEquals(2, normalized.size)
+        assertEquals("B", normalized[0].platformType)
+        assertEquals("", normalized[0].content)
+        assertEquals("A", normalized[1].platformType)
+        assertEquals("Hello from A", normalized[1].content)
+
+        val resolved = resolveIndexStatesAfterPlatformSwitch(
+            currentStates = listOf(0),
+            assistantRows = listOf(normalized),
+            activePlatformCount = 1
+        )
+        assertEquals(listOf(1), resolved)
+    }
+
+    @Test
+    fun resolveIndexStatesAfterPlatformSwitch_keepsSelectedNonEmptySlot() {
+        val replyA = MessageV2(chatId = 1, content = "From A", platformType = "A")
+        val replyB = MessageV2(chatId = 1, content = "From B", platformType = "B")
+        val resolved = resolveIndexStatesAfterPlatformSwitch(
+            currentStates = listOf(1),
+            assistantRows = listOf(listOf(replyA, replyB)),
+            activePlatformCount = 2
+        )
+        assertEquals(listOf(1), resolved)
+    }
+
+    @Test
+    fun resolveIndexStatesAfterPlatformSwitch_ignoresPlatformSwitchNotice() {
+        val emptyB = MessageV2(chatId = 1, content = "", platformType = "B")
+        val notice = MessageV2(chatId = 1, content = "Switched platform to B", platformType = PLATFORM_SWITCH_NOTICE_TYPE)
+        val resolved = resolveIndexStatesAfterPlatformSwitch(
+            currentStates = listOf(1),
+            assistantRows = listOf(listOf(emptyB, notice)),
+            activePlatformCount = 1
+        )
+        assertEquals(listOf(0), resolved)
     }
 }
