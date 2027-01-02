@@ -47,6 +47,7 @@ interface ChatRepository {
     suspend fun updateChatTitle(chatRoom: ChatRoomV2, title: String)
     suspend fun updateChatPlatforms(chatRoom: ChatRoomV2, enabledPlatforms: List<String>)
     suspend fun updateChatThinkingEffort(chatId: Int, thinkingEffort: String?)
+    suspend fun updateChatResponseFoldSettings(chatId: Int, foldResponses: Boolean, foldOldOnly: Boolean) = Unit
     suspend fun saveChat(chatRoom: ChatRoomV2, messages: List<MessageV2>, chatPlatformModels: Map<String, String>): ChatRoomV2
     suspend fun duplicateChatV2(chatRoom: ChatRoomV2): ChatRoomV2
     suspend fun deleteChats(chatRooms: List<ChatRoom>)

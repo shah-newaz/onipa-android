@@ -88,6 +88,7 @@ object DatabaseModule {
         ChatDatabaseV2Migrations.MIGRATION_9_10,
         ChatDatabaseV2Migrations.MIGRATION_10_11,
         ChatDatabaseV2Migrations.MIGRATION_11_12,
-        ChatDatabaseV2Migrations.MIGRATION_12_13
+        ChatDatabaseV2Migrations.MIGRATION_12_13,
+        ChatDatabaseV2Migrations.MIGRATION_13_14
     ).addCallback(ChatDatabaseV2Migrations.AGENT_TOOL_BINDING_CALLBACK).build()
 }

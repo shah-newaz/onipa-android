@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -265,7 +267,21 @@ fun ChatScreen(
                         isContextPlatformPickerOpen = true
                     }
                 },
-                onChatPlatformItemClick = { isPlatformPickerOpen = true }
+                onChatPlatformItemClick = { isPlatformPickerOpen = true },
+                foldResponses = chatRoom.foldResponses,
+                foldOldOnly = chatRoom.foldOldOnly,
+                onFoldResponsesChanged = { checked ->
+                    chatViewModel.updateResponseFoldSettings(
+                        foldResponses = checked,
+                        foldOldOnly = if (checked) false else chatRoom.foldOldOnly
+                    )
+                },
+                onFoldOldOnlyChanged = { checked ->
+                    chatViewModel.updateResponseFoldSettings(
+                        foldResponses = if (checked) false else chatRoom.foldResponses,
+                        foldOldOnly = checked
+                    )
+                }
             )
         }
     ) { innerPadding ->
@@ -303,6 +319,11 @@ fun ChatScreen(
                             canUseChat = canUseChat,
                             isIdle = isIdle,
                             isActiveMessage = index == lastMessageIndex,
+                            shouldFold = shouldFoldMessage(
+                                foldResponses = chatRoom.foldResponses,
+                                foldOldOnly = chatRoom.foldOldOnly,
+                                isLatestMessage = index == lastMessageIndex
+                            ),
                             maximumUserChatBubbleWidth = maximumUserChatBubbleWidth,
                             maximumOpponentChatBubbleWidth = maximumOpponentChatBubbleWidth,
                             onEditQuestion = chatViewModel::openUserMessageEditDialog,
@@ -570,6 +591,7 @@ private fun ChatMessagePair(
     canUseChat: Boolean,
     isIdle: Boolean,
     isActiveMessage: Boolean,
+    shouldFold: Boolean = true,
     maximumUserChatBubbleWidth: Dp,
     maximumOpponentChatBubbleWidth: Dp,
     onEditQuestion: (MessageV2) -> Unit,
@@ -685,6 +707,7 @@ private fun ChatMessagePair(
                     canEdit = canEdit,
                     canDelete = canDelete,
                     hasContent = hasSelectedAssistantContent,
+                    shouldFold = shouldFold,
                     canRetry = canRetry,
                     isLoading = isActiveMessage && isCurrentPlatformLoading,
                     isError = isError,
@@ -821,7 +844,11 @@ private fun ChatTopBar(
     onChatModelItemClick: () -> Unit,
     onExportChatItemClick: () -> Unit,
     onChatContextItemClick: () -> Unit,
-    onChatPlatformItemClick: () -> Unit
+    onChatPlatformItemClick: () -> Unit,
+    foldResponses: Boolean = true,
+    foldOldOnly: Boolean = false,
+    onFoldResponsesChanged: (Boolean) -> Unit = {},
+    onFoldOldOnlyChanged: (Boolean) -> Unit = {}
 ) {
     var isDropDownMenuExpanded by remember { mutableStateOf(false) }
 
@@ -861,7 +888,11 @@ private fun ChatTopBar(
                 },
                 onExportChatItemClick = onExportChatItemClick,
                 onChatContextItemClick = onChatContextItemClick,
-                onChatPlatformItemClick = onChatPlatformItemClick
+                onChatPlatformItemClick = onChatPlatformItemClick,
+                foldResponses = foldResponses,
+                foldOldOnly = foldOldOnly,
+                onFoldResponsesChanged = onFoldResponsesChanged,
+                onFoldOldOnlyChanged = onFoldOldOnlyChanged
             )
         },
         scrollBehavior = scrollBehavior
@@ -877,7 +908,11 @@ fun ChatDropdownMenu(
     onChatTitleItemClick: () -> Unit,
     onExportChatItemClick: () -> Unit,
     onChatContextItemClick: () -> Unit = {},
-    onChatPlatformItemClick: () -> Unit = {}
+    onChatPlatformItemClick: () -> Unit = {},
+    foldResponses: Boolean = true,
+    foldOldOnly: Boolean = false,
+    onFoldResponsesChanged: (Boolean) -> Unit = {},
+    onFoldOldOnlyChanged: (Boolean) -> Unit = {}
 ) {
     DropdownMenu(
         modifier = Modifier.wrapContentSize(),
@@ -912,6 +947,32 @@ fun ChatDropdownMenu(
                 onExportChatItemClick()
                 onDismissRequest()
             }
+        )
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = foldResponses,
+                        onCheckedChange = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.fold_responses))
+                }
+            },
+            onClick = { onFoldResponsesChanged(!foldResponses) }
+        )
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = foldOldOnly,
+                        onCheckedChange = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.fold_old_only))
+                }
+            },
+            onClick = { onFoldOldOnlyChanged(!foldOldOnly) }
         )
     }
 }
@@ -1090,9 +1151,20 @@ fun ChatInputBox(
         shadowElevation = 2.dp
     ) {
         Column {
+            val currentQuery = inputState.text.toString()
+            val historySuggestions = remember(currentQuery, promptHistoryState.enabled, promptHistoryState.entries) {
+                if (promptHistoryState.enabled) {
+                    filterPromptHistorySuggestions(
+                        query = currentQuery,
+                        entries = promptHistoryState.entries
+                    )
+                } else {
+                    emptyList()
+                }
+            }
             val showHistoryControls = promptHistoryState.enabled &&
                 (thinkingEffortState != null || promptHistoryState.entries.isNotEmpty())
-            if (thinkingEffortState != null || showHistoryControls) {
+            if (thinkingEffortState != null || showHistoryControls || historySuggestions.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1100,11 +1172,39 @@ fun ChatInputBox(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        thinkingEffortState?.let { state ->
-                            ThinkingEffortControl(
-                                state = state,
-                                onSelect = onThinkingEffortSelected
-                            )
+                        if (historySuggestions.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(start = 8.dp, top = 4.dp, end = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                historySuggestions.forEach { suggestion ->
+                                    SuggestionChip(
+                                        onClick = {
+                                            historyIndex = -1
+                                            inputState.setTextAndPlaceCursorAtEnd(suggestion)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = suggestion,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 220.dp)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            thinkingEffortState?.let { state ->
+                                ThinkingEffortControl(
+                                    state = state,
+                                    onSelect = onThinkingEffortSelected
+                                )
+                            }
                         }
                     }
                     if (showHistoryControls) {
@@ -1445,6 +1545,25 @@ private fun sanitizeFileName(fileName: String): String {
 private fun isImageFile(extension: String?): Boolean {
     val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
     return extension?.lowercase() in imageExtensions
+}
+
+internal fun filterPromptHistorySuggestions(
+    query: String,
+    entries: List<String>,
+    maxSuggestions: Int = 5
+): List<String> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty() || entries.isEmpty()) return emptyList()
+    val distinctEntries = entries.distinct()
+    val prefixMatches = distinctEntries.filter {
+        it.startsWith(trimmed, ignoreCase = true) && !it.equals(trimmed, ignoreCase = true)
+    }
+    val substringMatches = distinctEntries.filter {
+        !it.startsWith(trimmed, ignoreCase = true) &&
+            it.contains(trimmed, ignoreCase = true) &&
+            !it.equals(trimmed, ignoreCase = true)
+    }
+    return (prefixMatches + substringMatches).take(maxSuggestions)
 }
 
 @Composable

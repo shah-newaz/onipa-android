@@ -156,6 +156,7 @@ fun OpponentChatBubble(
     canEdit: Boolean = false,
     canDelete: Boolean = false,
     hasContent: Boolean = true,
+    shouldFold: Boolean = true,
     revisionIndexLabel: String? = null,
     canShowPreviousRevision: Boolean = false,
     canShowNextRevision: Boolean = false,
@@ -262,7 +263,8 @@ fun OpponentChatBubble(
                         areImagesFirst = areImagesFirst,
                         showStreamingIndicator = showAnswerStreamingIndicator && (text.isNotBlank() || images.isNotEmpty()),
                         contentIdentity = contentIdentity,
-                        isStreaming = isLoading
+                        isStreaming = isLoading,
+                        shouldFold = shouldFold
                     )
                 }
             } else {
@@ -274,7 +276,8 @@ fun OpponentChatBubble(
                     areImagesFirst = areImagesFirst,
                     showStreamingIndicator = showAnswerStreamingIndicator,
                     contentIdentity = contentIdentity,
-                    isStreaming = isLoading
+                    isStreaming = isLoading,
+                    shouldFold = shouldFold
                 )
             }
         }
@@ -353,7 +356,8 @@ private fun QuietAssistantContent(
     areImagesFirst: Boolean,
     showStreamingIndicator: Boolean,
     contentIdentity: Any,
-    isStreaming: Boolean = false
+    isStreaming: Boolean = false,
+    shouldFold: Boolean = true
 ) {
     Card(
         shape = RoundedCornerShape(0.dp),
@@ -366,6 +370,7 @@ private fun QuietAssistantContent(
                     content = text,
                     contentIdentity = contentIdentity,
                     isStreaming = isStreaming,
+                    shouldFold = shouldFold,
                     modifier = Modifier.padding(16.dp)
                 )
             }

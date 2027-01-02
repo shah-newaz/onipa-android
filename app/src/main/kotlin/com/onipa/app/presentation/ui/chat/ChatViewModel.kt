@@ -578,6 +578,18 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun updateResponseFoldSettings(foldResponses: Boolean, foldOldOnly: Boolean) {
+        _chatRoom.update { room ->
+            room.copy(foldResponses = foldResponses, foldOldOnly = foldOldOnly)
+        }
+        val chatId = _chatRoom.value.id
+        if (chatId > 0) {
+            viewModelScope.launch {
+                chatRepository.updateChatResponseFoldSettings(chatId, foldResponses, foldOldOnly)
+            }
+        }
+    }
+
     fun updateChatTitle(title: String) {
         // Should be only used for changing chat title after the chatroom is created.
         if (_chatRoom.value.id > 0) {

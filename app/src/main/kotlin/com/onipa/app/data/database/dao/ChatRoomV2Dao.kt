@@ -25,6 +25,9 @@ interface ChatRoomV2Dao {
     @Query("UPDATE chats_v2 SET thinking_effort = :thinkingEffort WHERE chat_id = :chatId")
     suspend fun updateThinkingEffort(chatId: Int, thinkingEffort: String?)
 
+    @Query("UPDATE chats_v2 SET fold_responses = :foldResponses, fold_old_only = :foldOldOnly WHERE chat_id = :chatId")
+    suspend fun updateResponseFoldSettings(chatId: Int, foldResponses: Boolean, foldOldOnly: Boolean)
+
     @Delete
     suspend fun deleteChatRooms(vararg chatRooms: ChatRoomV2)
 }

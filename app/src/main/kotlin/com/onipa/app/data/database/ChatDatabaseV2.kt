@@ -42,7 +42,7 @@ import com.onipa.app.data.database.entity.ToolEvent
         ContextCheckpointEntity::class,
         ModelCapacityEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 @TypeConverters(

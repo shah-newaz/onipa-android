@@ -77,12 +77,14 @@ fun ChatMarkdown(
     content: String,
     contentIdentity: Any = content,
     isStreaming: Boolean = false,
+    shouldFold: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (!fitsDirectTextField(content)) {
         LargeMessageText(
             text = content,
             isStreaming = isStreaming,
+            shouldFold = shouldFold,
             contentIdentity = contentIdentity,
             modifier = modifier
         )
@@ -97,7 +99,7 @@ fun ChatMarkdown(
 }
 
 @Composable
-private fun ShortChatMarkdown(
+internal fun ShortChatMarkdown(
     content: String,
     contentIdentity: Any,
     isStreaming: Boolean,

@@ -708,6 +708,11 @@ class ChatRepositoryImpl @Inject constructor(
         chatRoomV2Dao.updateThinkingEffort(chatId, thinkingEffort)
     }
 
+    override suspend fun updateChatResponseFoldSettings(chatId: Int, foldResponses: Boolean, foldOldOnly: Boolean) {
+        if (chatId <= 0) return
+        chatRoomV2Dao.updateResponseFoldSettings(chatId, foldResponses, foldOldOnly)
+    }
+
     override suspend fun saveChat(chatRoom: ChatRoomV2, messages: List<MessageV2>, chatPlatformModels: Map<String, String>): ChatRoomV2 {
         if (chatRoom.id == 0) {
             // New Chat

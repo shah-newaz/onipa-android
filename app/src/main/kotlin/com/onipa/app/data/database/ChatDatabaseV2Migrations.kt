@@ -429,6 +429,13 @@ object ChatDatabaseV2Migrations {
         }
     }
 
+    val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `chats_v2` ADD COLUMN `fold_responses` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE `chats_v2` ADD COLUMN `fold_old_only` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `messages_v2` ADD COLUMN `timeline` TEXT NOT NULL DEFAULT '[]'")

@@ -35,7 +35,19 @@ data class ChatRoomV2(
      * A stored value overrides every profile in this chat.
      */
     @ColumnInfo(name = "thinking_effort")
-    val thinkingEffort: String? = null
+    val thinkingEffort: String? = null,
+
+    /**
+     * When true, long assistant responses are folded in this chat (default).
+     */
+    @ColumnInfo(name = "fold_responses", defaultValue = "1")
+    val foldResponses: Boolean = true,
+
+    /**
+     * When true, only older assistant responses are folded; the latest message stays unfolded.
+     */
+    @ColumnInfo(name = "fold_old_only", defaultValue = "0")
+    val foldOldOnly: Boolean = false
 ) : Parcelable
 
 class StringListConverter {
